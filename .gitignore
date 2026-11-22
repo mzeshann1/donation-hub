@@ -1,0 +1,47 @@
+# ============================================================
+# Community Donation Hub — .gitignore
+# Private AI material MUST NOT be committed. Verify with:
+#   git check-ignore -v CLAUDE.md .claude docs/community_donation_hub_private_docs_v2
+# ============================================================
+
+# ----- Private AI workspace (NEVER COMMIT) -----
+CLAUDE.md
+.claude/
+docs/community_donation_hub_private_docs_v2/
+
+# ----- macOS -----
+.DS_Store
+
+# ----- Python -----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# ----- Virtual environments -----
+.venv/
+venv/
+env/
+ENV/
+
+# ----- Testing / coverage -----
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ----- Local environment / secrets -----
+.env
+*.env
+.env.*
+
+# ----- Editor / IDE (local only) -----
+.vscode/
+.idea/
+*.swp
+*~

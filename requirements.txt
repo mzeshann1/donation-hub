@@ -1,0 +1,7 @@
+# Community Donation Hub — dependencies
+#
+# Runtime: Python 3.13 standard library only (tkinter, json, datetime, dataclasses, ...).
+# There are no third-party runtime dependencies.
+#
+# Development / testing:
+pytest>=8,<9
