@@ -62,6 +62,8 @@ def run_menu(offers, requests, allocations, save):
         "2": ("View requests", lambda: show_requests(requests)),
         "3": ("Shortage report", lambda: show_shortages(offers, requests)),
         "4": ("Summary", lambda: show_summary(offers, requests)),
+        "5": ("Add offer", lambda: add_offer(offers, save)),
+        "6": ("Archive offer", lambda: archive_offer_action(offers, save)),
     }
     while True:
         print("\nCommunity Donation Hub")
