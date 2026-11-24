@@ -38,3 +38,30 @@ def supply_by_item(offers):
         row["available"] += offer.available
         row["reserved"] += offer.reserved
     return supply
+
+
+
+
+def shortage_report(offers, requests):
+    """Per-item shortage: outstanding demand minus available supply.
+
+    Returns one row per item identity with demand, available, reserved and the
+    shortage = max(0, demand - available). Reserved is listed separately.
+    """
+    demand = demand_by_item(requests)
+    supply = supply_by_item(offers)
+    rows = []
+    for key in sorted(set(demand) | set(supply)):
+        category, item_name, variant = key
+        needed = demand.get(key, 0)
+        stock = supply.get(key, {"available": 0, "reserved": 0})
+        rows.append({
+            "category": category,
+            "item_name": item_name,
+            "variant": variant,
+            "demand": needed,
+            "available": stock["available"],
+            "reserved": stock["reserved"],
+            "shortage": max(0, needed - stock["available"]),
+        })
+    return rows
