@@ -1,0 +1,79 @@
+"""Text (command-line) interface for the Community Donation Hub.
+
+Presents menus, reads the coordinator's input, calls the shared core services and
+prints the results. It holds no business rules of its own.
+"""
+
+from core.inventory import list_offers
+from core.requests import list_requests
+from core.reports import shortage_report, summary_report
+
+
+def show_offers(offers):
+    active = list_offers(offers)
+    if not active:
+        print("No active offers.")
+        return
+    for offer in active:
+        print(f"{offer.offer_id}: {offer.item_name} ({offer.category}) - "
+              f"available {offer.available}, reserved {offer.reserved}, collected {offer.collected}")
+
+
+def show_requests(requests):
+    active = list_requests(requests)
+    if not active:
+        print("No active requests.")
+        return
+    for request in active:
+        print(f"{request.request_id}: {request.case_reference} "
+              f"[{request.status}, {request.verification}] urgency {request.urgency}")
+        for line in request.items:
+            print(f"    {line.requested_item_id}: {line.item_name} - "
+                  f"requested {line.requested}, outstanding {line.outstanding}")
+
+
+def show_shortages(offers, requests):
+    rows = [row for row in shortage_report(offers, requests) if row["shortage"] > 0]
+    if not rows:
+        print("No shortages.")
+        return
+    for row in rows:
+        print(f"{row['item_name']} ({row['category']}): demand {row['demand']}, "
+              f"available {row['available']}, short {row['shortage']}")
+
+
+def show_summary(offers, requests):
+    s = summary_report(offers, requests)
+    print(f"Active offers: {s['offers_active']}")
+    print(f"Stock - available {s['stock_available']}, reserved {s['stock_reserved']}, "
+          f"collected {s['stock_collected']}")
+    print(f"Requests - open {s['requests_open']}, fulfilled {s['requests_fulfilled']}, "
+          f"cancelled {s['requests_cancelled']}")
+    print(f"Total outstanding demand: {s['outstanding_quantity']}")
+
+
+
+
+def run_menu(offers, requests, allocations, save):
+    """Run the main text menu until the coordinator quits (saving on exit)."""
+    actions = {
+        "1": ("View offers", lambda: show_offers(offers)),
+        "2": ("View requests", lambda: show_requests(requests)),
+        "3": ("Shortage report", lambda: show_shortages(offers, requests)),
+        "4": ("Summary", lambda: show_summary(offers, requests)),
+    }
+    while True:
+        print("\nCommunity Donation Hub")
+        for key, (label, _action) in actions.items():
+            print(f"  {key}. {label}")
+        print("  q. Quit")
+        choice = input("Choose an option: ").strip().lower()
+        if choice == "q":
+            save()
+            print("Saved. Goodbye.")
+            return
+        action = actions.get(choice)
+        if action is None:
+            print("Unknown option, please try again.")
+        else:
+            action[1]()

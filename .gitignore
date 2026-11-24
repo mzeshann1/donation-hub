@@ -45,3 +45,7 @@ htmlcov/
 .idea/
 *.swp
 *~
+
+
+# ----- Local runtime data (folder kept via .gitkeep; live files ignored) -----
+data/*.json
