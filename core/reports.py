@@ -65,3 +65,24 @@ def shortage_report(offers, requests):
             "shortage": max(0, needed - stock["available"]),
         })
     return rows
+
+
+
+
+def summary_report(offers, requests):
+    """A high-level snapshot of current stock and request activity."""
+    active_offers = [o for o in offers if o.status != OfferStatus.ARCHIVED]
+    open_requests = [
+        r for r in requests
+        if r.status not in (RequestStatus.CANCELLED, RequestStatus.FULFILLED)
+    ]
+    return {
+        "offers_active": len(active_offers),
+        "stock_available": sum(o.available for o in active_offers),
+        "stock_reserved": sum(o.reserved for o in active_offers),
+        "stock_collected": sum(o.collected for o in active_offers),
+        "requests_open": len(open_requests),
+        "requests_fulfilled": sum(1 for r in requests if r.status == RequestStatus.FULFILLED),
+        "requests_cancelled": sum(1 for r in requests if r.status == RequestStatus.CANCELLED),
+        "outstanding_quantity": sum(line.outstanding for r in open_requests for line in r.items),
+    }
