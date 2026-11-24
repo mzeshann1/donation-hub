@@ -63,3 +63,34 @@ def create_offer(offers, category, item_name, total, variant="", now=None):
     offer.check_invariants()
     offers.append(offer)
     return offer
+
+
+
+
+
+def update_offer(offers, offer_id, category=None, item_name=None, variant=None):
+    """Edit an offer's descriptive fields (not its quantities). Only given fields change."""
+    offer = get_offer(offers, offer_id)
+    if category is not None:
+        offer.category = validate_category(category)
+    if item_name is not None:
+        offer.item_name = validate_text(item_name, "Item name")
+    if variant is not None:
+        offer.variant = variant.strip()
+    return offer
+
+
+def archive_offer(offers, offer_id):
+    """Mark an offer archived so it takes no new allocations.
+
+    Blocked while stock is still reserved (active reservations depend on it);
+    release those first. Already-collected history is kept.
+    """
+    offer = get_offer(offers, offer_id)
+    if offer.reserved > 0:
+        raise InventoryError(
+            f"Offer {offer_id} still has reserved stock; release reservations before archiving."
+        )
+    offer.status = OfferStatus.ARCHIVED
+    return offer
+    
