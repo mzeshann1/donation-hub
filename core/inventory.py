@@ -29,3 +29,37 @@ def list_offers(offers, include_archived=False):
     if include_archived:
         return list(offers)
     return [offer for offer in offers if offer.status != OfferStatus.ARCHIVED]
+
+
+
+
+
+def _next_offer_id(offers):
+    """Make the next OF-<n> id as one more than the highest existing number."""
+    numbers = [
+        int(offer.offer_id.split("-")[1])
+        for offer in offers
+        if offer.offer_id.startswith("OF-")
+    ]
+    return f"OF-{max(numbers, default=0) + 1}"
+
+
+def create_offer(offers, category, item_name, total, variant="", now=None):
+    """Validate the input, create a new offer (all stock available), append it, return it."""
+    clean = validate_offer_input(category, item_name, total, variant)
+    if now is None:
+        now = datetime.now(timezone.utc)
+    offer = DonationOffer(
+        offer_id=_next_offer_id(offers),
+        category=clean["category"],
+        item_name=clean["item_name"],
+        total=clean["total"],
+        available=clean["total"],
+        reserved=0,
+        collected=0,
+        created_at=now,
+        variant=clean["variant"],
+    )
+    offer.check_invariants()
+    offers.append(offer)
+    return offer
