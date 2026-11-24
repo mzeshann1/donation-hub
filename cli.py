@@ -4,7 +4,8 @@ Presents menus, reads the coordinator's input, calls the shared core services an
 prints the results. It holds no business rules of its own.
 """
 
-from core.inventory import list_offers
+from core.inventory import list_offers, create_offer, archive_offer, InventoryError
+from core.validation import ValidationError
 from core.requests import list_requests
 from core.reports import shortage_report, summary_report
 
@@ -61,6 +62,8 @@ def run_menu(offers, requests, allocations, save):
         "2": ("View requests", lambda: show_requests(requests)),
         "3": ("Shortage report", lambda: show_shortages(offers, requests)),
         "4": ("Summary", lambda: show_summary(offers, requests)),
+        "5": ("Add offer", lambda: add_offer(offers, save)),
+        "6": ("Archive offer", lambda: archive_offer_action(offers, save)),
     }
     while True:
         print("\nCommunity Donation Hub")
@@ -77,3 +80,43 @@ def run_menu(offers, requests, allocations, save):
             print("Unknown option, please try again.")
         else:
             action[1]()
+
+
+
+
+def _ask(prompt):
+    return input(prompt).strip()
+
+
+def _ask_int(prompt):
+    while True:
+        raw = input(prompt).strip()
+        try:
+            return int(raw)
+        except ValueError:
+            print("Please enter a whole number.")
+
+
+def add_offer(offers, save):
+    category = _ask("Category: ")
+    item_name = _ask("Item name: ")
+    variant = _ask("Variant (optional): ")
+    total = _ask_int("Total quantity: ")
+    try:
+        offer = create_offer(offers, category, item_name, total, variant)
+    except ValidationError as error:
+        print(f"Could not add offer: {error}")
+        return
+    save()
+    print(f"Added offer {offer.offer_id}.")
+
+
+def archive_offer_action(offers, save):
+    offer_id = _ask("Offer id to archive: ")
+    try:
+        archive_offer(offers, offer_id)
+    except InventoryError as error:
+        print(f"Could not archive offer: {error}")
+        return
+    save()
+    print(f"Archived offer {offer_id}.")
