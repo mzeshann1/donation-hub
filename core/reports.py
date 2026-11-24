@@ -1,0 +1,26 @@
+"""Reports for the Community Donation Hub.
+
+Read-only summaries over the current offers and requests. The shortage report
+compares outstanding demand against available supply per item; reserved stock is
+shown separately and never counted as freely available.
+"""
+
+from core.models import RequestStatus, OfferStatus
+
+
+def _item_key(record):
+    """Identity of an item: (category, item_name, variant). Works for offers and lines."""
+    return (record.category, record.item_name, record.variant)
+
+
+def demand_by_item(requests):
+    """Map each item identity to total outstanding demand on active request lines."""
+    demand = {}
+    for request in requests:
+        if request.status in (RequestStatus.CANCELLED, RequestStatus.FULFILLED):
+            continue
+        for line in request.items:
+            if line.outstanding > 0:
+                key = _item_key(line)
+                demand[key] = demand.get(key, 0) + line.outstanding
+    return demand
