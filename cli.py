@@ -50,3 +50,30 @@ def show_summary(offers, requests):
     print(f"Requests - open {s['requests_open']}, fulfilled {s['requests_fulfilled']}, "
           f"cancelled {s['requests_cancelled']}")
     print(f"Total outstanding demand: {s['outstanding_quantity']}")
+
+
+
+
+def run_menu(offers, requests, allocations, save):
+    """Run the main text menu until the coordinator quits (saving on exit)."""
+    actions = {
+        "1": ("View offers", lambda: show_offers(offers)),
+        "2": ("View requests", lambda: show_requests(requests)),
+        "3": ("Shortage report", lambda: show_shortages(offers, requests)),
+        "4": ("Summary", lambda: show_summary(offers, requests)),
+    }
+    while True:
+        print("\nCommunity Donation Hub")
+        for key, (label, _action) in actions.items():
+            print(f"  {key}. {label}")
+        print("  q. Quit")
+        choice = input("Choose an option: ").strip().lower()
+        if choice == "q":
+            save()
+            print("Saved. Goodbye.")
+            return
+        action = actions.get(choice)
+        if action is None:
+            print("Unknown option, please try again.")
+        else:
+            action[1]()
