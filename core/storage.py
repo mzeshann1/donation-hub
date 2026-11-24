@@ -27,3 +27,27 @@ def _from_iso(value):
     if value is None:
         return None
     return datetime.fromisoformat(value)
+
+
+
+def _read_json(path, default):
+    """Read a JSON file. A missing file returns `default` (first run);
+    a corrupt file raises StorageError instead of losing data."""
+    if not os.path.exists(path):
+        return default
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError) as error:
+        raise StorageError(f"Could not read {path}: {error}") from error
+
+
+def _write_json(path, data):
+    """Write JSON safely: write to a temporary file first, then replace the
+    real file, so a crash mid-write cannot corrupt existing data."""
+    folder = os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(temp_path, path)
