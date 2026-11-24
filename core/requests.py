@@ -86,3 +86,24 @@ def create_request(requests, case_reference, postcode_area, urgency, referral_so
     request.check_invariants()
     requests.append(request)
     return request
+
+
+
+
+
+def verify_request(requests, request_id):
+    """Mark a request as verified so it can receive reservations."""
+    request = get_request(requests, request_id)
+    request.verification = VerificationStatus.VERIFIED
+    return request
+
+
+def cancel_request(requests, request_id):
+    """Mark a request cancelled so it takes no new allocations.
+
+    Releasing any active reservations on its lines is handled by the allocations
+    service; this function only sets the request's status.
+    """
+    request = get_request(requests, request_id)
+    request.status = RequestStatus.CANCELLED
+    return request
