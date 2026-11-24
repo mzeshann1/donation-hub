@@ -9,6 +9,7 @@ losing data. Saves are written to a temporary file first, then moved into place.
 import json
 import os
 from datetime import datetime
+from core.models import Allocation, DonationOffer, DonationRequest, RequestedItem
 
 
 class StorageError(Exception):
@@ -51,3 +52,118 @@ def _write_json(path, data):
     with open(temp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     os.replace(temp_path, path)
+
+
+
+def offer_to_dict(offer):
+    return {
+        "offer_id": offer.offer_id,
+        "category": offer.category,
+        "item_name": offer.item_name,
+        "total": offer.total,
+        "available": offer.available,
+        "reserved": offer.reserved,
+        "collected": offer.collected,
+        "created_at": _to_iso(offer.created_at),
+        "variant": offer.variant,
+        "expiry_date": _to_iso(offer.expiry_date),
+        "status": offer.status,
+    }
+
+
+def offer_from_dict(data):
+    return DonationOffer(
+        offer_id=data["offer_id"],
+        category=data["category"],
+        item_name=data["item_name"],
+        total=data["total"],
+        available=data["available"],
+        reserved=data["reserved"],
+        collected=data["collected"],
+        created_at=_from_iso(data["created_at"]),
+        variant=data["variant"],
+        expiry_date=_from_iso(data["expiry_date"]),
+        status=data["status"],
+    )
+
+
+def item_to_dict(item):
+    return {
+        "requested_item_id": item.requested_item_id,
+        "request_id": item.request_id,
+        "category": item.category,
+        "item_name": item.item_name,
+        "requested": item.requested,
+        "variant": item.variant,
+        "fulfilled": item.fulfilled,
+    }
+
+
+def item_from_dict(data):
+    return RequestedItem(
+        requested_item_id=data["requested_item_id"],
+        request_id=data["request_id"],
+        category=data["category"],
+        item_name=data["item_name"],
+        requested=data["requested"],
+        variant=data["variant"],
+        fulfilled=data["fulfilled"],
+    )
+
+
+def request_to_dict(request):
+    return {
+        "request_id": request.request_id,
+        "case_reference": request.case_reference,
+        "postcode_area": request.postcode_area,
+        "urgency": request.urgency,
+        "referral_source": request.referral_source,
+        "created_at": _to_iso(request.created_at),
+        "verification": request.verification,
+        "status": request.status,
+        "items": [item_to_dict(item) for item in request.items],
+    }
+
+
+def request_from_dict(data):
+    return DonationRequest(
+        request_id=data["request_id"],
+        case_reference=data["case_reference"],
+        postcode_area=data["postcode_area"],
+        urgency=data["urgency"],
+        referral_source=data["referral_source"],
+        created_at=_from_iso(data["created_at"]),
+        verification=data["verification"],
+        status=data["status"],
+        items=[item_from_dict(item) for item in data["items"]],
+    )
+
+
+def allocation_to_dict(allocation):
+    return {
+        "allocation_id": allocation.allocation_id,
+        "offer_id": allocation.offer_id,
+        "requested_item_id": allocation.requested_item_id,
+        "reserved_original": allocation.reserved_original,
+        "reserved_remaining": allocation.reserved_remaining,
+        "created_at": _to_iso(allocation.created_at),
+        "expiry_deadline": _to_iso(allocation.expiry_deadline),
+        "collected": allocation.collected,
+        "status": allocation.status,
+        "updated_at": _to_iso(allocation.updated_at),
+    }
+
+
+def allocation_from_dict(data):
+    return Allocation(
+        allocation_id=data["allocation_id"],
+        offer_id=data["offer_id"],
+        requested_item_id=data["requested_item_id"],
+        reserved_original=data["reserved_original"],
+        reserved_remaining=data["reserved_remaining"],
+        created_at=_from_iso(data["created_at"]),
+        expiry_deadline=_from_iso(data["expiry_deadline"]),
+        collected=data["collected"],
+        status=data["status"],
+        updated_at=_from_iso(data["updated_at"]),
+    )
