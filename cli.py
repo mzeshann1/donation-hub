@@ -71,6 +71,11 @@ def run_menu(offers, requests, allocations, save):
         "7": ("Add request", lambda: add_request(requests, save)),
         "8": ("Verify request", lambda: verify_request_action(requests, save)),
         "9": ("Cancel request", lambda: cancel_request_action(offers, requests, allocations, save)),
+                "10": ("Show matches for an offer", lambda: show_matches(offers, requests, allocations)),
+        "11": ("Reserve stock", lambda: reserve_action(offers, requests, allocations, save)),
+        "12": ("Collect", lambda: collect_action(offers, requests, allocations, save)),
+        "13": ("Release", lambda: release_action(offers, allocations, save)),
+        "14": ("View reservations", lambda: show_allocations(allocations)),
     }
     while True:
         print("\nCommunity Donation Hub")
