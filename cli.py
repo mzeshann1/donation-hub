@@ -6,7 +6,8 @@ prints the results. It holds no business rules of its own.
 
 from core.inventory import list_offers, create_offer, archive_offer, InventoryError
 from core.validation import ValidationError
-from core.requests import list_requests
+from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
+from core.allocations import release_request_reservations, AllocationError
 from core.reports import shortage_report, summary_report
 
 
@@ -120,3 +121,57 @@ def archive_offer_action(offers, save):
         return
     save()
     print(f"Archived offer {offer_id}.")
+
+
+
+
+def _ask_lines():
+    lines = []
+    while True:
+        category = _ask("  Line category: ")
+        item_name = _ask("  Line item name: ")
+        variant = _ask("  Line variant (optional): ")
+        requested = _ask_int("  Line requested quantity: ")
+        lines.append({"category": category, "item_name": item_name,
+                      "requested": requested, "variant": variant})
+        if _ask("Add another line? (y/n): ").lower() != "y":
+            return lines
+
+
+def add_request(requests, save):
+    case_reference = _ask("Case reference: ")
+    postcode_area = _ask("Postcode area: ")
+    urgency = _ask_int("Urgency (1-3): ")
+    referral_source = _ask("Referral source: ")
+    lines = _ask_lines()
+    try:
+        request = create_request(requests, case_reference, postcode_area,
+                                 urgency, referral_source, lines)
+    except ValidationError as error:
+        print(f"Could not add request: {error}")
+        return
+    save()
+    print(f"Added request {request.request_id} with {len(request.items)} line(s).")
+
+
+def verify_request_action(requests, save):
+    request_id = _ask("Request id to verify: ")
+    try:
+        verify_request(requests, request_id)
+    except RequestError as error:
+        print(f"Could not verify request: {error}")
+        return
+    save()
+    print(f"Verified request {request_id}.")
+
+
+def cancel_request_action(offers, requests, allocations, save):
+    request_id = _ask("Request id to cancel: ")
+    try:
+        release_request_reservations(offers, requests, allocations, request_id)
+        cancel_request(requests, request_id)
+    except (RequestError, AllocationError) as error:
+        print(f"Could not cancel request: {error}")
+        return
+    save()
+    print(f"Cancelled request {request_id} and released its reservations.")
