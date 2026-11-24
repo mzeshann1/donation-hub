@@ -24,3 +24,17 @@ def demand_by_item(requests):
                 key = _item_key(line)
                 demand[key] = demand.get(key, 0) + line.outstanding
     return demand
+
+
+
+def supply_by_item(offers):
+    """Map each item identity to its available and reserved stock across active offers."""
+    supply = {}
+    for offer in offers:
+        if offer.status == OfferStatus.ARCHIVED:
+            continue
+        key = _item_key(offer)
+        row = supply.setdefault(key, {"available": 0, "reserved": 0})
+        row["available"] += offer.available
+        row["reserved"] += offer.reserved
+    return supply
