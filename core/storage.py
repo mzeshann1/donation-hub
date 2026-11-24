@@ -167,3 +167,45 @@ def allocation_from_dict(data):
         status=data["status"],
         updated_at=_from_iso(data["updated_at"]),
     )
+
+
+
+
+def _load_records(path, from_dict):
+    """Rebuild and validate a list of records from a JSON file.
+
+    A missing file gives an empty list (first run). Anything that cannot be
+    rebuilt or that breaks an invariant raises StorageError, so a corrupt file
+    is reported rather than silently trusted.
+    """
+    try:
+        records = [from_dict(row) for row in _read_json(path, [])]
+        for record in records:
+            record.check_invariants()
+    except (KeyError, TypeError, ValueError) as error:
+        raise StorageError(f"Corrupt or incompatible data in {path}: {error}") from error
+    return records
+
+
+def load_offers(path):
+    return _load_records(path, offer_from_dict)
+
+
+def save_offers(path, offers):
+    _write_json(path, [offer_to_dict(offer) for offer in offers])
+
+
+def load_requests(path):
+    return _load_records(path, request_from_dict)
+
+
+def save_requests(path, requests):
+    _write_json(path, [request_to_dict(request) for request in requests])
+
+
+def load_allocations(path):
+    return _load_records(path, allocation_from_dict)
+
+
+def save_allocations(path, allocations):
+    _write_json(path, [allocation_to_dict(allocation) for allocation in allocations])
