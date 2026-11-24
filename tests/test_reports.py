@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 
 from core.inventory import create_offer, archive_offer
 from core.requests import create_request, verify_request, cancel_request
-from core.allocations import reserve
-from core.reports import shortage_report
+from core.allocations import reserve, collect
+from core.reports import shortage_report, summary_report
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
@@ -79,3 +79,52 @@ def test_multiple_items_distinct_rows():
     by_item = {(r["category"], r["item_name"]): r for r in rows}
     assert by_item[("bedding", "blanket")]["shortage"] == 1
     assert by_item[("food", "beans")]["shortage"] == 3
+
+
+
+
+
+def test_summary_counts_and_totals():
+    offers, requests, allocations = [], [], []
+    create_offer(offers, "bedding", "blanket", 5, now=NOW)
+    create_offer(offers, "food", "beans", 3, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 4}], now=NOW)
+    verify_request(requests, "R-1")
+    reserve(offers, requests, allocations, "OF-1", "RI-1", 2, now=NOW)
+    s = summary_report(offers, requests)
+    assert s["offers_active"] == 2
+    assert s["stock_available"] == 6
+    assert s["stock_reserved"] == 2
+    assert s["requests_open"] == 1
+    assert s["outstanding_quantity"] == 4
+
+
+def test_summary_excludes_archived_and_cancelled():
+    offers, requests = [], []
+    create_offer(offers, "bedding", "blanket", 5, now=NOW)
+    create_offer(offers, "food", "beans", 3, now=NOW)
+    archive_offer(offers, "OF-2")
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 4}], now=NOW)
+    cancel_request(requests, "R-1")
+    s = summary_report(offers, requests)
+    assert s["offers_active"] == 1
+    assert s["stock_available"] == 5
+    assert s["requests_open"] == 0
+    assert s["requests_cancelled"] == 1
+    assert s["outstanding_quantity"] == 0
+
+
+def test_summary_counts_fulfilled():
+    offers, requests, allocations = [], [], []
+    create_offer(offers, "bedding", "blanket", 3, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 3}], now=NOW)
+    verify_request(requests, "R-1")
+    reserve(offers, requests, allocations, "OF-1", "RI-1", 3, now=NOW)
+    collect(offers, requests, allocations, "AL-1", 3, now=NOW)
+    s = summary_report(offers, requests)
+    assert s["requests_fulfilled"] == 1
+    assert s["requests_open"] == 0
+    assert s["stock_collected"] == 3
