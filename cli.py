@@ -4,12 +4,15 @@ Presents menus, reads the coordinator's input, calls the shared core services an
 prints the results. It holds no business rules of its own.
 """
 
-from core.inventory import list_offers, create_offer, archive_offer, InventoryError
+from datetime import datetime, timezone
+
+from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError
 from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
-from core.allocations import release_request_reservations, AllocationError
+from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
+from core.matching import rank_candidates
+from core.models import AllocationStatus
 from core.reports import shortage_report, summary_report
-
 
 def show_offers(offers):
     active = list_offers(offers)
@@ -178,3 +181,70 @@ def cancel_request_action(offers, requests, allocations, save):
         return
     save()
     print(f"Cancelled request {request_id} and released its reservations.")
+
+
+
+
+def show_matches(offers, requests, allocations):
+    offer_id = _ask("Offer id to match: ")
+    try:
+        offer = get_offer(offers, offer_id)
+    except InventoryError as error:
+        print(error)
+        return
+    candidates = rank_candidates(offer, requests, datetime.now(timezone.utc))
+    if not candidates:
+        print("No eligible requests for this offer.")
+        return
+    print(f"Candidates for {offer_id} ({offer.item_name}):")
+    for c in candidates:
+        print(f"  {c.request.request_id}/{c.line.requested_item_id} - score {c.score} "
+              f"(urgency {c.urgency}, waited {c.waiting_days}d, area {c.area_bonus}), "
+              f"outstanding {c.line.outstanding}")
+
+
+def show_allocations(allocations):
+    active = [a for a in allocations
+              if a.status in (AllocationStatus.RESERVED, AllocationStatus.PARTIALLY_COLLECTED)]
+    if not active:
+        print("No active reservations.")
+        return
+    for a in active:
+        print(f"  {a.allocation_id}: offer {a.offer_id} -> {a.requested_item_id}, "
+              f"reserved {a.reserved_remaining}, collected {a.collected} [{a.status}]")
+
+
+def reserve_action(offers, requests, allocations, save):
+    offer_id = _ask("Offer id: ")
+    requested_item_id = _ask("Requested item id: ")
+    quantity = _ask_int("Quantity to reserve: ")
+    try:
+        allocation = reserve(offers, requests, allocations, offer_id, requested_item_id, quantity)
+    except AllocationError as error:
+        print(f"Could not reserve: {error}")
+        return
+    save()
+    print(f"Reserved {quantity} as {allocation.allocation_id}.")
+
+
+def collect_action(offers, requests, allocations, save):
+    allocation_id = _ask("Allocation id: ")
+    quantity = _ask_int("Quantity to collect: ")
+    try:
+        collect(offers, requests, allocations, allocation_id, quantity)
+    except AllocationError as error:
+        print(f"Could not collect: {error}")
+        return
+    save()
+    print(f"Collected {quantity} from {allocation_id}.")
+
+
+def release_action(offers, allocations, save):
+    allocation_id = _ask("Allocation id to release: ")
+    try:
+        release(offers, allocations, allocation_id)
+    except AllocationError as error:
+        print(f"Could not release: {error}")
+        return
+    save()
+    print(f"Released {allocation_id}.")
