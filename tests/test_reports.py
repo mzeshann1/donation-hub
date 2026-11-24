@@ -1,0 +1,81 @@
+"""Unit tests for core.reports (shortage report)."""
+
+from datetime import datetime, timezone
+
+from core.inventory import create_offer, archive_offer
+from core.requests import create_request, verify_request, cancel_request
+from core.allocations import reserve
+from core.reports import shortage_report
+
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def test_shortage_when_demand_exceeds_available():
+    offers, requests = [], []
+    create_offer(offers, "bedding", "blanket", 2, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 5}], now=NOW)
+    row = shortage_report(offers, requests)[0]
+    assert row["demand"] == 5
+    assert row["available"] == 2
+    assert row["shortage"] == 3
+
+
+def test_no_shortage_when_supply_covers_demand():
+    offers, requests = [], []
+    create_offer(offers, "bedding", "blanket", 10, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 4}], now=NOW)
+    assert shortage_report(offers, requests)[0]["shortage"] == 0
+
+
+def test_reserved_shown_separately_not_as_available():
+    offers, requests, allocations = [], [], []
+    create_offer(offers, "bedding", "blanket", 5, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 5}], now=NOW)
+    verify_request(requests, "R-1")
+    reserve(offers, requests, allocations, "OF-1", "RI-1", 2, now=NOW)
+    row = shortage_report(offers, requests)[0]
+    assert row["available"] == 3
+    assert row["reserved"] == 2
+    assert row["demand"] == 5
+    assert row["shortage"] == 2
+
+
+def test_cancelled_request_excluded_from_demand():
+    offers, requests = [], []
+    create_offer(offers, "bedding", "blanket", 1, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 5}], now=NOW)
+    cancel_request(requests, "R-1")
+    row = shortage_report(offers, requests)[0]
+    assert row["demand"] == 0
+    assert row["shortage"] == 0
+
+
+def test_archived_offer_excluded_from_supply():
+    offers, requests = [], []
+    create_offer(offers, "bedding", "blanket", 5, now=NOW)
+    archive_offer(offers, "OF-1")
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "bedding", "item_name": "blanket", "requested": 3}], now=NOW)
+    row = shortage_report(offers, requests)[0]
+    assert row["available"] == 0
+    assert row["demand"] == 3
+    assert row["shortage"] == 3
+
+
+def test_multiple_items_distinct_rows():
+    offers, requests = [], []
+    create_offer(offers, "bedding", "blanket", 2, now=NOW)
+    create_offer(offers, "food", "beans", 1, now=NOW)
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[
+                       {"category": "bedding", "item_name": "blanket", "requested": 3},
+                       {"category": "food", "item_name": "beans", "requested": 4},
+                   ], now=NOW)
+    rows = shortage_report(offers, requests)
+    by_item = {(r["category"], r["item_name"]): r for r in rows}
+    assert by_item[("bedding", "blanket")]["shortage"] == 1
+    assert by_item[("food", "beans")]["shortage"] == 3
