@@ -6,12 +6,16 @@ calls the core services, and refreshes the display.
 """
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
+from datetime import datetime, timezone
 
-from core.inventory import list_offers, create_offer, archive_offer, InventoryError
+from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError
 from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
-from core.allocations import release_request_reservations, AllocationError
+from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
+from core.matching import rank_candidates
+from core.models import AllocationStatus
+from core.reports import shortage_report, summary_report
 
 
 class DonationHubApp:
@@ -25,7 +29,7 @@ class DonationHubApp:
         self.save = save
 
         root.title("Community Donation Hub")
-        root.geometry("680x460")
+        root.geometry("720x540")
 
         heading = ttk.Label(root, text="Community Donation Hub",
                             font=("TkDefaultFont", 15, "bold"))
@@ -37,6 +41,8 @@ class DonationHubApp:
 
         self._build_offers_tab()
         self._build_requests_tab()
+        self._build_matching_tab()
+        self._build_reports_tab()
 
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
@@ -278,6 +284,181 @@ class DonationHubApp:
         messagebox.showinfo(
             "Cancel request",
             f"Cancelled request {request_id} and released its reservations.")
+
+    def _build_matching_tab(self):
+        """Create the Matching & Reservations tab: matches for an offer and active reservations."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Matching & Reservations")
+
+        match_bar = ttk.Frame(frame)
+        match_bar.pack(fill="x", padx=5, pady=5)
+        ttk.Label(match_bar, text="Offer id:").pack(side="left")
+        self.match_offer_entry = ttk.Entry(match_bar, width=12)
+        self.match_offer_entry.pack(side="left", padx=5)
+        ttk.Button(match_bar, text="Show matches", command=self._show_matches).pack(side="left")
+
+        match_columns = ("request", "line", "score", "detail", "outstanding")
+        match_headings = ("Request", "Line", "Score", "Detail", "Outstanding")
+        self.matches_tree = ttk.Treeview(frame, columns=match_columns, show="headings", height=6)
+        for column, heading in zip(match_columns, match_headings):
+            self.matches_tree.heading(column, text=heading)
+            self.matches_tree.column(column, width=110, anchor="w")
+        self.matches_tree.pack(fill="both", expand=True, padx=5, pady=5)
+        ttk.Button(frame, text="Reserve selected match",
+                   command=self._reserve_selected_match).pack(anchor="w", padx=5)
+
+        ttk.Label(frame, text="Active reservations").pack(anchor="w", padx=5)
+        res_columns = ("offer", "line", "reserved", "collected", "status")
+        res_headings = ("Offer", "Line", "Reserved", "Collected", "Status")
+        self.reservations_tree = ttk.Treeview(frame, columns=res_columns, height=6)
+        self.reservations_tree.heading("#0", text="Allocation")
+        self.reservations_tree.column("#0", width=90, anchor="w")
+        for column, heading in zip(res_columns, res_headings):
+            self.reservations_tree.heading(column, text=heading)
+            self.reservations_tree.column(column, width=90, anchor="w")
+        self.reservations_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        res_buttons = ttk.Frame(frame)
+        res_buttons.pack(fill="x", padx=5, pady=5)
+        ttk.Button(res_buttons, text="Collect selected",
+                   command=self._collect_selected_reservation).pack(side="left")
+        ttk.Button(res_buttons, text="Release selected",
+                   command=self._release_selected_reservation).pack(side="left", padx=5)
+
+        self._refresh_reservations()
+
+    def _show_matches(self):
+        """Rank the request lines the entered offer could help, like the CLI."""
+        self.matches_tree.delete(*self.matches_tree.get_children())
+        offer_id = self.match_offer_entry.get().strip()
+        try:
+            offer = get_offer(self.offers, offer_id)
+        except InventoryError as error:
+            messagebox.showerror("Matches", str(error))
+            return
+        candidates = rank_candidates(offer, self.requests, datetime.now(timezone.utc))
+        if not candidates:
+            messagebox.showinfo("Matches", "No eligible requests for this offer.")
+            return
+        for c in candidates:
+            detail = f"urgency {c.urgency}, waited {c.waiting_days}d, area {c.area_bonus}"
+            self.matches_tree.insert("", "end", values=(
+                c.request.request_id, c.line.requested_item_id, c.score, detail,
+                c.line.outstanding))
+
+    def _refresh_reservations(self):
+        """Reload the reservations tree with the active allocations."""
+        self.reservations_tree.delete(*self.reservations_tree.get_children())
+        active = (AllocationStatus.RESERVED, AllocationStatus.PARTIALLY_COLLECTED)
+        for allocation in self.allocations:
+            if allocation.status in active:
+                self.reservations_tree.insert(
+                    "", "end", text=allocation.allocation_id,
+                    values=(allocation.offer_id, allocation.requested_item_id,
+                            allocation.reserved_remaining, allocation.collected,
+                            allocation.status))
+
+    def _reserve_selected_match(self):
+        """Reserve stock from the entered offer against the selected match line."""
+        offer_id = self.match_offer_entry.get().strip()
+        selection = self.matches_tree.selection()
+        if not offer_id or not selection:
+            messagebox.showinfo("Reserve", "Enter an offer id and select a match row first.")
+            return
+        requested_item_id = self.matches_tree.item(selection[0], "values")[1]
+        quantity = simpledialog.askinteger("Reserve", "Quantity to reserve:",
+                                           parent=self.root, minvalue=1)
+        if quantity is None:
+            return
+        try:
+            allocation = reserve(self.offers, self.requests, self.allocations,
+                                 offer_id, requested_item_id, quantity)
+        except AllocationError as error:
+            messagebox.showerror("Reserve", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        self._refresh_reservations()
+        messagebox.showinfo("Reserve", f"Reserved {quantity} as {allocation.allocation_id}.")
+
+    def _collect_selected_reservation(self):
+        """Collect a quantity from the selected reservation."""
+        selection = self.reservations_tree.selection()
+        if not selection:
+            messagebox.showinfo("Collect", "Select a reservation first.")
+            return
+        allocation_id = self.reservations_tree.item(selection[0], "text")
+        quantity = simpledialog.askinteger("Collect", "Quantity to collect:",
+                                           parent=self.root, minvalue=1)
+        if quantity is None:
+            return
+        try:
+            collect(self.offers, self.requests, self.allocations, allocation_id, quantity)
+        except AllocationError as error:
+            messagebox.showerror("Collect", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        self._refresh_requests()
+        self._refresh_reservations()
+        messagebox.showinfo("Collect", f"Collected {quantity} from {allocation_id}.")
+
+    def _release_selected_reservation(self):
+        """Release the selected reservation, returning its remaining reserved stock."""
+        selection = self.reservations_tree.selection()
+        if not selection:
+            messagebox.showinfo("Release", "Select a reservation first.")
+            return
+        allocation_id = self.reservations_tree.item(selection[0], "text")
+        try:
+            release(self.offers, self.allocations, allocation_id)
+        except AllocationError as error:
+            messagebox.showerror("Release", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        self._refresh_reservations()
+        messagebox.showinfo("Release", f"Released {allocation_id}.")
+
+    def _build_reports_tab(self):
+        """Create the Reports tab: a shortages table and a summary."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Reports")
+
+        ttk.Button(frame, text="Refresh reports",
+                   command=self._refresh_reports).pack(anchor="w", padx=5, pady=5)
+
+        ttk.Label(frame, text="Shortages").pack(anchor="w", padx=5)
+        columns = ("item", "category", "demand", "available", "shortage")
+        headings = ("Item", "Category", "Demand", "Available", "Short")
+        self.shortages_tree = ttk.Treeview(frame, columns=columns, show="headings", height=7)
+        for column, heading in zip(columns, headings):
+            self.shortages_tree.heading(column, text=heading)
+            self.shortages_tree.column(column, width=110, anchor="w")
+        self.shortages_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        ttk.Label(frame, text="Summary").pack(anchor="w", padx=5)
+        self.summary_label = ttk.Label(frame, justify="left", anchor="w")
+        self.summary_label.pack(fill="x", padx=5, pady=5)
+
+        self._refresh_reports()
+
+    def _refresh_reports(self):
+        """Recompute the shortage report and summary from the current data."""
+        self.shortages_tree.delete(*self.shortages_tree.get_children())
+        for row in shortage_report(self.offers, self.requests):
+            if row["shortage"] > 0:
+                self.shortages_tree.insert("", "end", values=(
+                    row["item_name"], row["category"], row["demand"],
+                    row["available"], row["shortage"]))
+        summary = summary_report(self.offers, self.requests)
+        self.summary_label.config(text=(
+            f"Active offers: {summary['offers_active']}\n"
+            f"Stock - available {summary['stock_available']}, "
+            f"reserved {summary['stock_reserved']}, collected {summary['stock_collected']}\n"
+            f"Requests - open {summary['requests_open']}, "
+            f"fulfilled {summary['requests_fulfilled']}, cancelled {summary['requests_cancelled']}\n"
+            f"Total outstanding demand: {summary['outstanding_quantity']}"))
 
 
 def run_app(offers, requests, allocations, save):
