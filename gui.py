@@ -15,6 +15,7 @@ from core.requests import list_requests, create_request, verify_request, cancel_
 from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
+from core.reports import shortage_report, summary_report
 
 
 class DonationHubApp:
@@ -41,6 +42,7 @@ class DonationHubApp:
         self._build_offers_tab()
         self._build_requests_tab()
         self._build_matching_tab()
+        self._build_reports_tab()
 
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
@@ -417,6 +419,46 @@ class DonationHubApp:
         self._refresh_offers()
         self._refresh_reservations()
         messagebox.showinfo("Release", f"Released {allocation_id}.")
+
+    def _build_reports_tab(self):
+        """Create the Reports tab: a shortages table and a summary."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Reports")
+
+        ttk.Button(frame, text="Refresh reports",
+                   command=self._refresh_reports).pack(anchor="w", padx=5, pady=5)
+
+        ttk.Label(frame, text="Shortages").pack(anchor="w", padx=5)
+        columns = ("item", "category", "demand", "available", "shortage")
+        headings = ("Item", "Category", "Demand", "Available", "Short")
+        self.shortages_tree = ttk.Treeview(frame, columns=columns, show="headings", height=7)
+        for column, heading in zip(columns, headings):
+            self.shortages_tree.heading(column, text=heading)
+            self.shortages_tree.column(column, width=110, anchor="w")
+        self.shortages_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        ttk.Label(frame, text="Summary").pack(anchor="w", padx=5)
+        self.summary_label = ttk.Label(frame, justify="left", anchor="w")
+        self.summary_label.pack(fill="x", padx=5, pady=5)
+
+        self._refresh_reports()
+
+    def _refresh_reports(self):
+        """Recompute the shortage report and summary from the current data."""
+        self.shortages_tree.delete(*self.shortages_tree.get_children())
+        for row in shortage_report(self.offers, self.requests):
+            if row["shortage"] > 0:
+                self.shortages_tree.insert("", "end", values=(
+                    row["item_name"], row["category"], row["demand"],
+                    row["available"], row["shortage"]))
+        summary = summary_report(self.offers, self.requests)
+        self.summary_label.config(text=(
+            f"Active offers: {summary['offers_active']}\n"
+            f"Stock - available {summary['stock_available']}, "
+            f"reserved {summary['stock_reserved']}, collected {summary['stock_collected']}\n"
+            f"Requests - open {summary['requests_open']}, "
+            f"fulfilled {summary['requests_fulfilled']}, cancelled {summary['requests_cancelled']}\n"
+            f"Total outstanding demand: {summary['outstanding_quantity']}"))
 
 
 def run_app(offers, requests, allocations, save):
