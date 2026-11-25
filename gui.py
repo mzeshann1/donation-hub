@@ -8,6 +8,8 @@ calls the core services, and refreshes the display.
 import tkinter as tk
 from tkinter import ttk
 
+from core.inventory import list_offers
+
 
 class DonationHubApp:
     """The main application window for the coordinator."""
@@ -31,6 +33,31 @@ class DonationHubApp:
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=10, pady=10)
 
+        self._build_offers_tab()
+
+    def _build_offers_tab(self):
+        """Create the Offers tab: a table of the current active offers."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Offers")
+
+        columns = ("id", "item", "category", "available", "reserved", "collected")
+        headings = ("ID", "Item", "Category", "Available", "Reserved", "Collected")
+        self.offers_tree = ttk.Treeview(frame, columns=columns, show="headings", height=12)
+        for column, heading in zip(columns, headings):
+            self.offers_tree.heading(column, text=heading)
+            self.offers_tree.column(column, width=100, anchor="w")
+        self.offers_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        self._refresh_offers()
+
+    def _refresh_offers(self):
+        """Reload the offers table from the current offer list."""
+        self.offers_tree.delete(*self.offers_tree.get_children())
+        for offer in list_offers(self.offers):
+            self.offers_tree.insert("", "end", values=(
+                offer.offer_id, offer.item_name, offer.category,
+                offer.available, offer.reserved, offer.collected,
+            ))
 
 def run_app(offers, requests, allocations, save):
     """Open the main window and run until the coordinator closes the window."""
