@@ -43,6 +43,8 @@ class DonationHubApp:
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", padx=5, pady=5)
         ttk.Button(buttons, text="Add offer", command=self._add_offer_dialog).pack(side="left")
+        ttk.Button(buttons, text="Archive selected",
+             command=self._archive_selected_offer).pack(side="left", padx=5)
 
         columns = ("id", "item", "category", "available", "reserved", "collected")
         headings = ("ID", "Item", "Category", "Available", "Reserved", "Collected")
@@ -102,6 +104,21 @@ class DonationHubApp:
         ttk.Button(dialog, text="Add", command=submit).grid(
             row=len(fields), column=0, columnspan=2, pady=8)
 
+    def _archive_selected_offer(self):
+        """Archive the offer selected in the table, if any."""
+        selection = self.offers_tree.selection()
+        if not selection:
+            messagebox.showinfo("Archive offer", "Select an offer first.")
+            return
+        offer_id = self.offers_tree.item(selection[0], "values")[0]
+        try:
+            archive_offer(self.offers, offer_id)
+        except InventoryError as error:
+            messagebox.showerror("Archive offer", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        messagebox.showinfo("Archive offer", f"Archived offer {offer_id}.")
 
 def run_app(offers, requests, allocations, save):
     """Open the main window and run until the coordinator closes the window."""
