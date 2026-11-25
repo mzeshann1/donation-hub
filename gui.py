@@ -6,10 +6,10 @@ calls the core services, and refreshes the display.
 """
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
-from core.inventory import list_offers
-
+from core.inventory import list_offers, create_offer
+from core.validation import ValidationError
 
 class DonationHubApp:
     """The main application window for the coordinator."""
@@ -40,6 +40,10 @@ class DonationHubApp:
         frame = ttk.Frame(self.tabs)
         self.tabs.add(frame, text="Offers")
 
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", padx=5, pady=5)
+        ttk.Button(buttons, text="Add offer", command=self._add_offer_dialog).pack(side="left")
+
         columns = ("id", "item", "category", "available", "reserved", "collected")
         headings = ("ID", "Item", "Category", "Available", "Reserved", "Collected")
         self.offers_tree = ttk.Treeview(frame, columns=columns, show="headings", height=12)
@@ -58,6 +62,46 @@ class DonationHubApp:
                 offer.offer_id, offer.item_name, offer.category,
                 offer.available, offer.reserved, offer.collected,
             ))
+
+    def _add_offer_dialog(self):
+        """Open a small form to add a new offer, then refresh the table."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Add offer")
+        dialog.transient(self.root)
+
+        fields = ("Category", "Item name", "Variant (optional)", "Total quantity")
+        entries = {}
+        for row, label in enumerate(fields):
+            ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=5, pady=4)
+            entry = ttk.Entry(dialog)
+            entry.grid(row=row, column=1, padx=5, pady=4)
+            entries[label] = entry
+
+        def submit():
+            try:
+                total = int(entries["Total quantity"].get().strip())
+            except ValueError:
+                messagebox.showerror("Add offer", "Total quantity must be a whole number.")
+                return
+            try:
+                offer = create_offer(
+                    self.offers,
+                    entries["Category"].get().strip(),
+                    entries["Item name"].get().strip(),
+                    total,
+                    entries["Variant (optional)"].get().strip(),
+                )
+            except ValidationError as error:
+                messagebox.showerror("Add offer", str(error))
+                return
+            self.save()
+            self._refresh_offers()
+            dialog.destroy()
+            messagebox.showinfo("Add offer", f"Added offer {offer.offer_id}.")
+
+        ttk.Button(dialog, text="Add", command=submit).grid(
+            row=len(fields), column=0, columnspan=2, pady=8)
+
 
 def run_app(offers, requests, allocations, save):
     """Open the main window and run until the coordinator closes the window."""
