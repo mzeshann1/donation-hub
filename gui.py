@@ -10,7 +10,8 @@ from tkinter import ttk, messagebox
 
 from core.inventory import list_offers, create_offer, archive_offer, InventoryError
 from core.validation import ValidationError
-from core.requests import list_requests, create_request
+from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
+from core.allocations import release_request_reservations, AllocationError
 
 
 class DonationHubApp:
@@ -130,6 +131,10 @@ class DonationHubApp:
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", padx=5, pady=5)
         ttk.Button(buttons, text="Add request", command=self._add_request_dialog).pack(side="left")
+        ttk.Button(buttons, text="Verify selected",
+                   command=self._verify_selected_request).pack(side="left", padx=5)
+        ttk.Button(buttons, text="Cancel selected",
+                   command=self._cancel_selected_request).pack(side="left")
 
         columns = ("info", "status", "need")
         headings = ("Case ref / Item", "Status", "Need")
@@ -229,6 +234,50 @@ class DonationHubApp:
 
         ttk.Button(dialog, text="Add line", command=add_line).grid(row=10, column=0, pady=6)
         ttk.Button(dialog, text="Create request", command=submit).grid(row=10, column=1, pady=6)
+
+    def _selected_request_id(self):
+        """Return the request id for the current selection (a request row or one of its lines)."""
+        selection = self.requests_tree.selection()
+        if not selection:
+            return None
+        item = selection[0]
+        parent = self.requests_tree.parent(item)
+        request_row = parent if parent else item
+        return self.requests_tree.item(request_row, "text")
+
+    def _verify_selected_request(self):
+        """Verify the request selected in the tree."""
+        request_id = self._selected_request_id()
+        if request_id is None:
+            messagebox.showinfo("Verify request", "Select a request first.")
+            return
+        try:
+            verify_request(self.requests, request_id)
+        except RequestError as error:
+            messagebox.showerror("Verify request", str(error))
+            return
+        self.save()
+        self._refresh_requests()
+        messagebox.showinfo("Verify request", f"Verified request {request_id}.")
+
+    def _cancel_selected_request(self):
+        """Release the selected request's reservations, then cancel it."""
+        request_id = self._selected_request_id()
+        if request_id is None:
+            messagebox.showinfo("Cancel request", "Select a request first.")
+            return
+        try:
+            release_request_reservations(self.offers, self.requests, self.allocations, request_id)
+            cancel_request(self.requests, request_id)
+        except (RequestError, AllocationError) as error:
+            messagebox.showerror("Cancel request", str(error))
+            return
+        self.save()
+        self._refresh_requests()
+        self._refresh_offers()
+        messagebox.showinfo(
+            "Cancel request",
+            f"Cancelled request {request_id} and released its reservations.")
 
 
 def run_app(offers, requests, allocations, save):
