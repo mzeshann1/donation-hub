@@ -7,9 +7,12 @@ calls the core services, and refreshes the display.
 
 import tkinter as tk
 from tkinter import ttk, messagebox
+
 from core.inventory import list_offers, create_offer, archive_offer, InventoryError
 from core.validation import ValidationError
-from core.requests import list_requests
+from core.requests import list_requests, create_request
+
+
 class DonationHubApp:
     """The main application window for the coordinator."""
 
@@ -27,13 +30,13 @@ class DonationHubApp:
                             font=("TkDefaultFont", 15, "bold"))
         heading.pack(pady=10)
 
-        # One tab per area of work. The Offers tab is added next; the others
-        # (requests, matching/reservations, reports) come in later increments.
+        # One tab per area of work.
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=10, pady=10)
 
         self._build_offers_tab()
         self._build_requests_tab()
+
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
         frame = ttk.Frame(self.tabs)
@@ -43,7 +46,7 @@ class DonationHubApp:
         buttons.pack(fill="x", padx=5, pady=5)
         ttk.Button(buttons, text="Add offer", command=self._add_offer_dialog).pack(side="left")
         ttk.Button(buttons, text="Archive selected",
-             command=self._archive_selected_offer).pack(side="left", padx=5)
+                   command=self._archive_selected_offer).pack(side="left", padx=5)
 
         columns = ("id", "item", "category", "available", "reserved", "collected")
         headings = ("ID", "Item", "Category", "Available", "Reserved", "Collected")
@@ -124,6 +127,10 @@ class DonationHubApp:
         frame = ttk.Frame(self.tabs)
         self.tabs.add(frame, text="Requests")
 
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", padx=5, pady=5)
+        ttk.Button(buttons, text="Add request", command=self._add_request_dialog).pack(side="left")
+
         columns = ("info", "status", "need")
         headings = ("Case ref / Item", "Status", "Need")
         self.requests_tree = ttk.Treeview(frame, columns=columns, height=12)
@@ -149,6 +156,81 @@ class DonationHubApp:
                 self.requests_tree.insert(
                     parent, "end", text=line.requested_item_id,
                     values=(line.item_name, "", need))
+
+    def _add_request_dialog(self):
+        """Open a form to add a request with one or more item lines."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Add request")
+        dialog.transient(self.root)
+
+        header_fields = ("Case reference", "Postcode area", "Urgency (1-3)", "Referral source")
+        header = {}
+        for row, label in enumerate(header_fields):
+            ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=5, pady=3)
+            entry = ttk.Entry(dialog)
+            entry.grid(row=row, column=1, padx=5, pady=3)
+            header[label] = entry
+
+        ttk.Label(dialog, text="Item lines").grid(row=4, column=0, columnspan=2, pady=(10, 2))
+
+        line_fields = ("Category", "Item name", "Variant (optional)", "Requested quantity")
+        line_inputs = {}
+        for offset, label in enumerate(line_fields):
+            ttk.Label(dialog, text=label).grid(row=5 + offset, column=0, sticky="w", padx=5, pady=2)
+            entry = ttk.Entry(dialog)
+            entry.grid(row=5 + offset, column=1, padx=5, pady=2)
+            line_inputs[label] = entry
+
+        lines = []
+        added = tk.Listbox(dialog, height=4, width=44)
+        added.grid(row=9, column=0, columnspan=2, padx=5, pady=5)
+
+        def add_line():
+            try:
+                requested = int(line_inputs["Requested quantity"].get().strip())
+            except ValueError:
+                messagebox.showerror("Add request", "Requested quantity must be a whole number.")
+                return
+            line = {
+                "category": line_inputs["Category"].get().strip(),
+                "item_name": line_inputs["Item name"].get().strip(),
+                "variant": line_inputs["Variant (optional)"].get().strip(),
+                "requested": requested,
+            }
+            lines.append(line)
+            added.insert("end", f"{line['item_name']} ({line['category']}) x{requested}")
+            for entry in line_inputs.values():
+                entry.delete(0, "end")
+
+        def submit():
+            try:
+                urgency = int(header["Urgency (1-3)"].get().strip())
+            except ValueError:
+                messagebox.showerror("Add request", "Urgency must be a whole number (1-3).")
+                return
+            try:
+                request = create_request(
+                    self.requests,
+                    header["Case reference"].get().strip(),
+                    header["Postcode area"].get().strip(),
+                    urgency,
+                    header["Referral source"].get().strip(),
+                    lines,
+                )
+            except ValidationError as error:
+                messagebox.showerror("Add request", str(error))
+                return
+            self.save()
+            self._refresh_requests()
+            dialog.destroy()
+            messagebox.showinfo(
+                "Add request",
+                f"Added request {request.request_id} with {len(request.items)} line(s).")
+
+        ttk.Button(dialog, text="Add line", command=add_line).grid(row=10, column=0, pady=6)
+        ttk.Button(dialog, text="Create request", command=submit).grid(row=10, column=1, pady=6)
+
+
 def run_app(offers, requests, allocations, save):
     """Open the main window and run until the coordinator closes the window."""
     root = tk.Tk()
