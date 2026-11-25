@@ -6,13 +6,13 @@ calls the core services, and refreshes the display.
 """
 
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime, timezone
 
 from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError
 from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
-from core.allocations import release_request_reservations, AllocationError
+from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
 
@@ -302,6 +302,8 @@ class DonationHubApp:
             self.matches_tree.heading(column, text=heading)
             self.matches_tree.column(column, width=110, anchor="w")
         self.matches_tree.pack(fill="both", expand=True, padx=5, pady=5)
+        ttk.Button(frame, text="Reserve selected match",
+                   command=self._reserve_selected_match).pack(anchor="w", padx=5)
 
         ttk.Label(frame, text="Active reservations").pack(anchor="w", padx=5)
         res_columns = ("offer", "line", "reserved", "collected", "status")
@@ -313,6 +315,13 @@ class DonationHubApp:
             self.reservations_tree.heading(column, text=heading)
             self.reservations_tree.column(column, width=90, anchor="w")
         self.reservations_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        res_buttons = ttk.Frame(frame)
+        res_buttons.pack(fill="x", padx=5, pady=5)
+        ttk.Button(res_buttons, text="Collect selected",
+                   command=self._collect_selected_reservation).pack(side="left")
+        ttk.Button(res_buttons, text="Release selected",
+                   command=self._release_selected_reservation).pack(side="left", padx=5)
 
         self._refresh_reservations()
 
@@ -346,6 +355,68 @@ class DonationHubApp:
                     values=(allocation.offer_id, allocation.requested_item_id,
                             allocation.reserved_remaining, allocation.collected,
                             allocation.status))
+
+    def _reserve_selected_match(self):
+        """Reserve stock from the entered offer against the selected match line."""
+        offer_id = self.match_offer_entry.get().strip()
+        selection = self.matches_tree.selection()
+        if not offer_id or not selection:
+            messagebox.showinfo("Reserve", "Enter an offer id and select a match row first.")
+            return
+        requested_item_id = self.matches_tree.item(selection[0], "values")[1]
+        quantity = simpledialog.askinteger("Reserve", "Quantity to reserve:",
+                                           parent=self.root, minvalue=1)
+        if quantity is None:
+            return
+        try:
+            allocation = reserve(self.offers, self.requests, self.allocations,
+                                 offer_id, requested_item_id, quantity)
+        except AllocationError as error:
+            messagebox.showerror("Reserve", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        self._refresh_reservations()
+        messagebox.showinfo("Reserve", f"Reserved {quantity} as {allocation.allocation_id}.")
+
+    def _collect_selected_reservation(self):
+        """Collect a quantity from the selected reservation."""
+        selection = self.reservations_tree.selection()
+        if not selection:
+            messagebox.showinfo("Collect", "Select a reservation first.")
+            return
+        allocation_id = self.reservations_tree.item(selection[0], "text")
+        quantity = simpledialog.askinteger("Collect", "Quantity to collect:",
+                                           parent=self.root, minvalue=1)
+        if quantity is None:
+            return
+        try:
+            collect(self.offers, self.requests, self.allocations, allocation_id, quantity)
+        except AllocationError as error:
+            messagebox.showerror("Collect", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        self._refresh_requests()
+        self._refresh_reservations()
+        messagebox.showinfo("Collect", f"Collected {quantity} from {allocation_id}.")
+
+    def _release_selected_reservation(self):
+        """Release the selected reservation, returning its remaining reserved stock."""
+        selection = self.reservations_tree.selection()
+        if not selection:
+            messagebox.showinfo("Release", "Select a reservation first.")
+            return
+        allocation_id = self.reservations_tree.item(selection[0], "text")
+        try:
+            release(self.offers, self.allocations, allocation_id)
+        except AllocationError as error:
+            messagebox.showerror("Release", str(error))
+            return
+        self.save()
+        self._refresh_offers()
+        self._refresh_reservations()
+        messagebox.showinfo("Release", f"Released {allocation_id}.")
 
 
 def run_app(offers, requests, allocations, save):
