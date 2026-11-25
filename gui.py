@@ -7,11 +7,14 @@ calls the core services, and refreshes the display.
 
 import tkinter as tk
 from tkinter import ttk, messagebox
+from datetime import datetime, timezone
 
-from core.inventory import list_offers, create_offer, archive_offer, InventoryError
+from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError
 from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
 from core.allocations import release_request_reservations, AllocationError
+from core.matching import rank_candidates
+from core.models import AllocationStatus
 
 
 class DonationHubApp:
@@ -25,7 +28,7 @@ class DonationHubApp:
         self.save = save
 
         root.title("Community Donation Hub")
-        root.geometry("680x460")
+        root.geometry("720x540")
 
         heading = ttk.Label(root, text="Community Donation Hub",
                             font=("TkDefaultFont", 15, "bold"))
@@ -37,6 +40,7 @@ class DonationHubApp:
 
         self._build_offers_tab()
         self._build_requests_tab()
+        self._build_matching_tab()
 
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
@@ -278,6 +282,70 @@ class DonationHubApp:
         messagebox.showinfo(
             "Cancel request",
             f"Cancelled request {request_id} and released its reservations.")
+
+    def _build_matching_tab(self):
+        """Create the Matching & Reservations tab: matches for an offer and active reservations."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Matching & Reservations")
+
+        match_bar = ttk.Frame(frame)
+        match_bar.pack(fill="x", padx=5, pady=5)
+        ttk.Label(match_bar, text="Offer id:").pack(side="left")
+        self.match_offer_entry = ttk.Entry(match_bar, width=12)
+        self.match_offer_entry.pack(side="left", padx=5)
+        ttk.Button(match_bar, text="Show matches", command=self._show_matches).pack(side="left")
+
+        match_columns = ("request", "line", "score", "detail", "outstanding")
+        match_headings = ("Request", "Line", "Score", "Detail", "Outstanding")
+        self.matches_tree = ttk.Treeview(frame, columns=match_columns, show="headings", height=6)
+        for column, heading in zip(match_columns, match_headings):
+            self.matches_tree.heading(column, text=heading)
+            self.matches_tree.column(column, width=110, anchor="w")
+        self.matches_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        ttk.Label(frame, text="Active reservations").pack(anchor="w", padx=5)
+        res_columns = ("offer", "line", "reserved", "collected", "status")
+        res_headings = ("Offer", "Line", "Reserved", "Collected", "Status")
+        self.reservations_tree = ttk.Treeview(frame, columns=res_columns, height=6)
+        self.reservations_tree.heading("#0", text="Allocation")
+        self.reservations_tree.column("#0", width=90, anchor="w")
+        for column, heading in zip(res_columns, res_headings):
+            self.reservations_tree.heading(column, text=heading)
+            self.reservations_tree.column(column, width=90, anchor="w")
+        self.reservations_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        self._refresh_reservations()
+
+    def _show_matches(self):
+        """Rank the request lines the entered offer could help, like the CLI."""
+        self.matches_tree.delete(*self.matches_tree.get_children())
+        offer_id = self.match_offer_entry.get().strip()
+        try:
+            offer = get_offer(self.offers, offer_id)
+        except InventoryError as error:
+            messagebox.showerror("Matches", str(error))
+            return
+        candidates = rank_candidates(offer, self.requests, datetime.now(timezone.utc))
+        if not candidates:
+            messagebox.showinfo("Matches", "No eligible requests for this offer.")
+            return
+        for c in candidates:
+            detail = f"urgency {c.urgency}, waited {c.waiting_days}d, area {c.area_bonus}"
+            self.matches_tree.insert("", "end", values=(
+                c.request.request_id, c.line.requested_item_id, c.score, detail,
+                c.line.outstanding))
+
+    def _refresh_reservations(self):
+        """Reload the reservations tree with the active allocations."""
+        self.reservations_tree.delete(*self.reservations_tree.get_children())
+        active = (AllocationStatus.RESERVED, AllocationStatus.PARTIALLY_COLLECTED)
+        for allocation in self.allocations:
+            if allocation.status in active:
+                self.reservations_tree.insert(
+                    "", "end", text=allocation.allocation_id,
+                    values=(allocation.offer_id, allocation.requested_item_id,
+                            allocation.reserved_remaining, allocation.collected,
+                            allocation.status))
 
 
 def run_app(offers, requests, allocations, save):
