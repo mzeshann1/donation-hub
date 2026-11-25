@@ -1,15 +1,19 @@
 """Entry point for the Community Donation Hub.
 
-Loads the saved data, expires any overdue reservations, then runs the text menu.
-Data is kept in local JSON files under data/.
+Loads the saved data, expires any overdue reservations, then runs the chosen
+interface: the text menu by default, or the graphical window when started with
+`gui` as the first argument (python main.py gui). Data is kept in local JSON
+files under data/.
 """
 
 import os
+import sys
 from datetime import datetime, timezone
 
 from core import storage
 from core import allocations
 import cli
+import gui
 
 DATA_DIR = "data"
 
@@ -37,13 +41,20 @@ def save_all(offers, requests, allocs, data_dir=DATA_DIR):
     storage.save_allocations(allocations_path, allocs)
 
 
-def main(data_dir=DATA_DIR):
+def main(data_dir=DATA_DIR, interface="cli"):
     offers, requests, allocs = load_all(data_dir)
     allocations.expire(offers, allocs, datetime.now(timezone.utc))
     save_all(offers, requests, allocs, data_dir)
-    cli.run_menu(offers, requests, allocs,
-                 lambda: save_all(offers, requests, allocs, data_dir))
+
+    def save():
+        save_all(offers, requests, allocs, data_dir)
+
+    if interface == "gui":
+        gui.run_app(offers, requests, allocs, save)
+    else:
+        cli.run_menu(offers, requests, allocs, save)
 
 
 if __name__ == "__main__":
-    main()
+    chosen = sys.argv[1] if len(sys.argv) > 1 else "cli"
+    main(interface=chosen)
