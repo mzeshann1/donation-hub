@@ -8,8 +8,11 @@ calls the core services, and refreshes the display.
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core.inventory import list_offers, create_offer
+from core.inventory import list_offers, create_offer, archive_offer, InventoryError
 from core.validation import ValidationError
+from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
+from core.allocations import release_request_reservations, AllocationError
+
 
 class DonationHubApp:
     """The main application window for the coordinator."""
@@ -28,12 +31,12 @@ class DonationHubApp:
                             font=("TkDefaultFont", 15, "bold"))
         heading.pack(pady=10)
 
-        # One tab per area of work. The Offers tab is added next; the others
-        # (requests, matching/reservations, reports) come in later increments.
+        # One tab per area of work.
         self.tabs = ttk.Notebook(root)
         self.tabs.pack(fill="both", expand=True, padx=10, pady=10)
 
         self._build_offers_tab()
+        self._build_requests_tab()
 
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
@@ -44,7 +47,7 @@ class DonationHubApp:
         buttons.pack(fill="x", padx=5, pady=5)
         ttk.Button(buttons, text="Add offer", command=self._add_offer_dialog).pack(side="left")
         ttk.Button(buttons, text="Archive selected",
-             command=self._archive_selected_offer).pack(side="left", padx=5)
+                   command=self._archive_selected_offer).pack(side="left", padx=5)
 
         columns = ("id", "item", "category", "available", "reserved", "collected")
         headings = ("ID", "Item", "Category", "Available", "Reserved", "Collected")
@@ -119,6 +122,163 @@ class DonationHubApp:
         self.save()
         self._refresh_offers()
         messagebox.showinfo("Archive offer", f"Archived offer {offer_id}.")
+
+    def _build_requests_tab(self):
+        """Create the Requests tab: each request with its item lines."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Requests")
+
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", padx=5, pady=5)
+        ttk.Button(buttons, text="Add request", command=self._add_request_dialog).pack(side="left")
+        ttk.Button(buttons, text="Verify selected",
+                   command=self._verify_selected_request).pack(side="left", padx=5)
+        ttk.Button(buttons, text="Cancel selected",
+                   command=self._cancel_selected_request).pack(side="left")
+
+        columns = ("info", "status", "need")
+        headings = ("Case ref / Item", "Status", "Need")
+        self.requests_tree = ttk.Treeview(frame, columns=columns, height=12)
+        self.requests_tree.heading("#0", text="Request / Line")
+        self.requests_tree.column("#0", width=120, anchor="w")
+        for column, heading in zip(columns, headings):
+            self.requests_tree.heading(column, text=heading)
+            self.requests_tree.column(column, width=160, anchor="w")
+        self.requests_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        self._refresh_requests()
+
+    def _refresh_requests(self):
+        """Reload the requests tree: each request with its item lines beneath it."""
+        self.requests_tree.delete(*self.requests_tree.get_children())
+        for request in list_requests(self.requests):
+            status = f"{request.status} / {request.verification} (urgency {request.urgency})"
+            parent = self.requests_tree.insert(
+                "", "end", text=request.request_id,
+                values=(request.case_reference, status, ""))
+            for line in request.items:
+                need = f"requested {line.requested}, outstanding {line.outstanding}"
+                self.requests_tree.insert(
+                    parent, "end", text=line.requested_item_id,
+                    values=(line.item_name, "", need))
+
+    def _add_request_dialog(self):
+        """Open a form to add a request with one or more item lines."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Add request")
+        dialog.transient(self.root)
+
+        header_fields = ("Case reference", "Postcode area", "Urgency (1-3)", "Referral source")
+        header = {}
+        for row, label in enumerate(header_fields):
+            ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=5, pady=3)
+            entry = ttk.Entry(dialog)
+            entry.grid(row=row, column=1, padx=5, pady=3)
+            header[label] = entry
+
+        ttk.Label(dialog, text="Item lines").grid(row=4, column=0, columnspan=2, pady=(10, 2))
+
+        line_fields = ("Category", "Item name", "Variant (optional)", "Requested quantity")
+        line_inputs = {}
+        for offset, label in enumerate(line_fields):
+            ttk.Label(dialog, text=label).grid(row=5 + offset, column=0, sticky="w", padx=5, pady=2)
+            entry = ttk.Entry(dialog)
+            entry.grid(row=5 + offset, column=1, padx=5, pady=2)
+            line_inputs[label] = entry
+
+        lines = []
+        added = tk.Listbox(dialog, height=4, width=44)
+        added.grid(row=9, column=0, columnspan=2, padx=5, pady=5)
+
+        def add_line():
+            try:
+                requested = int(line_inputs["Requested quantity"].get().strip())
+            except ValueError:
+                messagebox.showerror("Add request", "Requested quantity must be a whole number.")
+                return
+            line = {
+                "category": line_inputs["Category"].get().strip(),
+                "item_name": line_inputs["Item name"].get().strip(),
+                "variant": line_inputs["Variant (optional)"].get().strip(),
+                "requested": requested,
+            }
+            lines.append(line)
+            added.insert("end", f"{line['item_name']} ({line['category']}) x{requested}")
+            for entry in line_inputs.values():
+                entry.delete(0, "end")
+
+        def submit():
+            try:
+                urgency = int(header["Urgency (1-3)"].get().strip())
+            except ValueError:
+                messagebox.showerror("Add request", "Urgency must be a whole number (1-3).")
+                return
+            try:
+                request = create_request(
+                    self.requests,
+                    header["Case reference"].get().strip(),
+                    header["Postcode area"].get().strip(),
+                    urgency,
+                    header["Referral source"].get().strip(),
+                    lines,
+                )
+            except ValidationError as error:
+                messagebox.showerror("Add request", str(error))
+                return
+            self.save()
+            self._refresh_requests()
+            dialog.destroy()
+            messagebox.showinfo(
+                "Add request",
+                f"Added request {request.request_id} with {len(request.items)} line(s).")
+
+        ttk.Button(dialog, text="Add line", command=add_line).grid(row=10, column=0, pady=6)
+        ttk.Button(dialog, text="Create request", command=submit).grid(row=10, column=1, pady=6)
+
+    def _selected_request_id(self):
+        """Return the request id for the current selection (a request row or one of its lines)."""
+        selection = self.requests_tree.selection()
+        if not selection:
+            return None
+        item = selection[0]
+        parent = self.requests_tree.parent(item)
+        request_row = parent if parent else item
+        return self.requests_tree.item(request_row, "text")
+
+    def _verify_selected_request(self):
+        """Verify the request selected in the tree."""
+        request_id = self._selected_request_id()
+        if request_id is None:
+            messagebox.showinfo("Verify request", "Select a request first.")
+            return
+        try:
+            verify_request(self.requests, request_id)
+        except RequestError as error:
+            messagebox.showerror("Verify request", str(error))
+            return
+        self.save()
+        self._refresh_requests()
+        messagebox.showinfo("Verify request", f"Verified request {request_id}.")
+
+    def _cancel_selected_request(self):
+        """Release the selected request's reservations, then cancel it."""
+        request_id = self._selected_request_id()
+        if request_id is None:
+            messagebox.showinfo("Cancel request", "Select a request first.")
+            return
+        try:
+            release_request_reservations(self.offers, self.requests, self.allocations, request_id)
+            cancel_request(self.requests, request_id)
+        except (RequestError, AllocationError) as error:
+            messagebox.showerror("Cancel request", str(error))
+            return
+        self.save()
+        self._refresh_requests()
+        self._refresh_offers()
+        messagebox.showinfo(
+            "Cancel request",
+            f"Cancelled request {request_id} and released its reservations.")
+
 
 def run_app(offers, requests, allocations, save):
     """Open the main window and run until the coordinator closes the window."""
