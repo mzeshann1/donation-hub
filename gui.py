@@ -7,10 +7,9 @@ calls the core services, and refreshes the display.
 
 import tkinter as tk
 from tkinter import ttk, messagebox
-
-from core.inventory import list_offers, create_offer
+from core.inventory import list_offers, create_offer, archive_offer, InventoryError
 from core.validation import ValidationError
-
+from core.requests import list_requests
 class DonationHubApp:
     """The main application window for the coordinator."""
 
@@ -34,7 +33,7 @@ class DonationHubApp:
         self.tabs.pack(fill="both", expand=True, padx=10, pady=10)
 
         self._build_offers_tab()
-
+        self._build_requests_tab()
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
         frame = ttk.Frame(self.tabs)
@@ -120,6 +119,36 @@ class DonationHubApp:
         self._refresh_offers()
         messagebox.showinfo("Archive offer", f"Archived offer {offer_id}.")
 
+    def _build_requests_tab(self):
+        """Create the Requests tab: each request with its item lines."""
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="Requests")
+
+        columns = ("info", "status", "need")
+        headings = ("Case ref / Item", "Status", "Need")
+        self.requests_tree = ttk.Treeview(frame, columns=columns, height=12)
+        self.requests_tree.heading("#0", text="Request / Line")
+        self.requests_tree.column("#0", width=120, anchor="w")
+        for column, heading in zip(columns, headings):
+            self.requests_tree.heading(column, text=heading)
+            self.requests_tree.column(column, width=160, anchor="w")
+        self.requests_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
+        self._refresh_requests()
+
+    def _refresh_requests(self):
+        """Reload the requests tree: each request with its item lines beneath it."""
+        self.requests_tree.delete(*self.requests_tree.get_children())
+        for request in list_requests(self.requests):
+            status = f"{request.status} / {request.verification} (urgency {request.urgency})"
+            parent = self.requests_tree.insert(
+                "", "end", text=request.request_id,
+                values=(request.case_reference, status, ""))
+            for line in request.items:
+                need = f"requested {line.requested}, outstanding {line.outstanding}"
+                self.requests_tree.insert(
+                    parent, "end", text=line.requested_item_id,
+                    values=(line.item_name, "", need))
 def run_app(offers, requests, allocations, save):
     """Open the main window and run until the coordinator closes the window."""
     root = tk.Tk()
