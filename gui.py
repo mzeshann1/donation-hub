@@ -44,6 +44,16 @@ class DonationHubApp:
         self._build_matching_tab()
         self._build_reports_tab()
 
+        self.tabs.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+    def _on_tab_changed(self, event):
+        """When the coordinator switches tabs, refresh the data that tab shows."""
+        selected = self.tabs.tab(self.tabs.select(), "text")
+        if selected == "Reports":
+            self._refresh_reports()
+        elif selected == "Matching & Reservations":
+            self._refresh_reservations()
+
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
         frame = ttk.Frame(self.tabs)
@@ -293,6 +303,7 @@ class DonationHubApp:
         self.save()
         self._refresh_requests()
         self._refresh_offers()
+        self._refresh_reservations()
         messagebox.showinfo(
             "Cancel request",
             f"Cancelled request {request_id} and released its reservations.")
@@ -402,6 +413,7 @@ class DonationHubApp:
         self.save()
         self._refresh_offers()
         self._refresh_reservations()
+        self.matches_tree.delete(*self.matches_tree.get_children())
         messagebox.showinfo("Reserve", f"Reserved {quantity} as {allocation.allocation_id}.")
 
     def _collect_selected_reservation(self):
