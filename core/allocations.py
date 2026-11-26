@@ -8,7 +8,8 @@ if a validation fails, nothing changes.
 
 from datetime import datetime, timedelta, timezone
 
-from core.models import Allocation, AllocationStatus, RequestStatus
+from core.models import Allocation, AllocationStatus, OfferStatus, RequestStatus
+from core.matching import is_eligible
 
 RESERVATION_HOURS = 48
 _ACTIVE = (AllocationStatus.RESERVED, AllocationStatus.PARTIALLY_COLLECTED)
@@ -76,6 +77,11 @@ def reserve(offers, requests, allocations, offer_id, requested_item_id, quantity
     request, line = _find_line(requests, requested_item_id)
     if not request.is_reservable:
         raise AllocationError(f"Request {request.request_id} must be verified and active to reserve.")
+    if offer.status == OfferStatus.ARCHIVED:
+        raise AllocationError(f"Offer {offer.offer_id} is archived and cannot take new reservations.")
+    if not is_eligible(offer, request, line):
+        raise AllocationError("This offer is not compatible with that request line "
+                              "(check item category, name and variant).")
     if not isinstance(quantity, int) or quantity < 1:
         raise AllocationError("Reserved quantity must be a whole number of at least 1.")
     if quantity > offer.available:
