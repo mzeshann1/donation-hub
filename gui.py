@@ -10,7 +10,7 @@ from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime, timezone
 
 from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
-from core.validation import ValidationError
+from core.validation import ValidationError, CATEGORIES
 from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
 from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
 from core.matching import rank_candidates
@@ -43,6 +43,16 @@ class DonationHubApp:
         self._build_requests_tab()
         self._build_matching_tab()
         self._build_reports_tab()
+
+        self.tabs.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+    def _on_tab_changed(self, event):
+        """When the coordinator switches tabs, refresh the data that tab shows."""
+        selected = self.tabs.tab(self.tabs.select(), "text")
+        if selected == "Reports":
+            self._refresh_reports()
+        elif selected == "Matching & Reservations":
+            self._refresh_reservations()
 
     def _build_offers_tab(self):
         """Create the Offers tab: a table of the current active offers."""
@@ -84,9 +94,12 @@ class DonationHubApp:
         entries = {}
         for row, label in enumerate(fields):
             ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=5, pady=4)
-            entry = ttk.Entry(dialog)
-            entry.grid(row=row, column=1, padx=5, pady=4)
-            entries[label] = entry
+            if label == "Category":
+                widget = ttk.Combobox(dialog, values=list(CATEGORIES), state="readonly")
+            else:
+                widget = ttk.Entry(dialog)
+            widget.grid(row=row, column=1, padx=5, pady=4)
+            entries[label] = widget
 
         def submit():
             try:
@@ -178,9 +191,12 @@ class DonationHubApp:
         header = {}
         for row, label in enumerate(header_fields):
             ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=5, pady=3)
-            entry = ttk.Entry(dialog)
-            entry.grid(row=row, column=1, padx=5, pady=3)
-            header[label] = entry
+            if label == "Urgency (1-3)":
+                widget = ttk.Combobox(dialog, values=("1", "2", "3"), state="readonly")
+            else:
+                widget = ttk.Entry(dialog)
+            widget.grid(row=row, column=1, padx=5, pady=3)
+            header[label] = widget
 
         ttk.Label(dialog, text="Item lines").grid(row=4, column=0, columnspan=2, pady=(10, 2))
 
@@ -188,9 +204,12 @@ class DonationHubApp:
         line_inputs = {}
         for offset, label in enumerate(line_fields):
             ttk.Label(dialog, text=label).grid(row=5 + offset, column=0, sticky="w", padx=5, pady=2)
-            entry = ttk.Entry(dialog)
-            entry.grid(row=5 + offset, column=1, padx=5, pady=2)
-            line_inputs[label] = entry
+            if label == "Category":
+                widget = ttk.Combobox(dialog, values=list(CATEGORIES), state="readonly")
+            else:
+                widget = ttk.Entry(dialog)
+            widget.grid(row=5 + offset, column=1, padx=5, pady=2)
+            line_inputs[label] = widget
 
         lines = []
         added = tk.Listbox(dialog, height=4, width=44)
@@ -210,8 +229,11 @@ class DonationHubApp:
             }
             lines.append(line)
             added.insert("end", f"{line['item_name']} ({line['category']}) x{requested}")
-            for entry in line_inputs.values():
-                entry.delete(0, "end")
+            for label, widget in line_inputs.items():
+                if label == "Category":
+                    widget.set("")
+                else:
+                    widget.delete(0, "end")
 
         def submit():
             try:
@@ -281,6 +303,7 @@ class DonationHubApp:
         self.save()
         self._refresh_requests()
         self._refresh_offers()
+        self._refresh_reservations()
         messagebox.showinfo(
             "Cancel request",
             f"Cancelled request {request_id} and released its reservations.")
@@ -293,8 +316,9 @@ class DonationHubApp:
         match_bar = ttk.Frame(frame)
         match_bar.pack(fill="x", padx=5, pady=5)
         ttk.Label(match_bar, text="Offer id:").pack(side="left")
-        self.match_offer_entry = ttk.Entry(match_bar, width=12)
-        self.match_offer_entry.pack(side="left", padx=5)
+        self.match_offer_combo = ttk.Combobox(match_bar, width=12, state="readonly")
+        self.match_offer_combo["postcommand"] = self._refresh_match_offers
+        self.match_offer_combo.pack(side="left", padx=5)
         ttk.Button(match_bar, text="Show matches", command=self._show_matches).pack(side="left")
 
         match_columns = ("request", "line", "score", "detail", "outstanding")
@@ -327,10 +351,20 @@ class DonationHubApp:
 
         self._refresh_reservations()
 
+    def _refresh_match_offers(self):
+        """Fill the offer-id dropdown with the ids of the current active offers.
+
+        Tk runs this (via postcommand) just before the list opens, so the choices
+        always match the offers that exist right now.
+        """
+        self.match_offer_combo["values"] = [
+            offer.offer_id for offer in list_offers(self.offers)
+        ]
+
     def _show_matches(self):
         """Rank the request lines the entered offer could help, like the CLI."""
         self.matches_tree.delete(*self.matches_tree.get_children())
-        offer_id = self.match_offer_entry.get().strip()
+        offer_id = self.match_offer_combo.get().strip()
         try:
             offer = get_offer(self.offers, offer_id)
         except InventoryError as error:
@@ -360,7 +394,7 @@ class DonationHubApp:
 
     def _reserve_selected_match(self):
         """Reserve stock from the entered offer against the selected match line."""
-        offer_id = self.match_offer_entry.get().strip()
+        offer_id = self.match_offer_combo.get().strip()
         selection = self.matches_tree.selection()
         if not offer_id or not selection:
             messagebox.showinfo("Reserve", "Enter an offer id and select a match row first.")
@@ -379,6 +413,7 @@ class DonationHubApp:
         self.save()
         self._refresh_offers()
         self._refresh_reservations()
+        self.matches_tree.delete(*self.matches_tree.get_children())
         messagebox.showinfo("Reserve", f"Reserved {quantity} as {allocation.allocation_id}.")
 
     def _collect_selected_reservation(self):
