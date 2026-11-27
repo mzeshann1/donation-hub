@@ -6,9 +6,9 @@ prints the results. It holds no business rules of its own.
 
 from datetime import datetime, timezone
 
-from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
+from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError
-from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
+from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, RequestError
 from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
@@ -76,6 +76,8 @@ def run_menu(offers, requests, allocations, save):
         "12": ("Collect", lambda: collect_action(offers, requests, allocations, save)),
         "13": ("Release", lambda: release_action(offers, allocations, save)),
         "14": ("View reservations", lambda: show_allocations(allocations)),
+        "15": ("Edit offer", lambda: edit_offer_action(offers, save)),
+        "16": ("Edit request", lambda: edit_request_action(requests, save)),
     }
     while True:
         print("\nCommunity Donation Hub")
@@ -134,6 +136,33 @@ def archive_offer_action(offers, save):
     print(f"Archived offer {offer_id}.")
 
 
+def edit_offer_action(offers, save):
+    offer_id = _ask("Offer id to edit: ")
+    try:
+        offer = get_offer(offers, offer_id)
+    except InventoryError as error:
+        print(f"Could not edit offer: {error}")
+        return
+    print(f"Editing {offer.offer_id}: {offer.item_name} ({offer.category}), variant '{offer.variant}'.")
+    print("Leave a field blank to keep it unchanged.")
+    category = _ask("New category: ")
+    item_name = _ask("New item name: ")
+    variant = _ask("New variant: ")
+    try:
+        update_offer(
+            offers,
+            offer_id,
+            category=category or None,
+            item_name=item_name or None,
+            variant=variant or None,
+        )
+    except (InventoryError, ValidationError) as error:
+        print(f"Could not edit offer: {error}")
+        return
+    save()
+    print(f"Updated offer {offer_id}.")
+
+
 
 
 def _ask_lines():
@@ -188,6 +217,42 @@ def cancel_request_action(offers, requests, allocations, save):
     print(f"Cancelled request {request_id} and released its reservations.")
 
 
+
+def edit_request_action(requests, save):
+    request_id = _ask("Request id to edit: ")
+    try:
+        request = get_request(requests, request_id)
+    except RequestError as error:
+        print(f"Could not edit request: {error}")
+        return
+    print(f"Editing {request.request_id}: case {request.case_reference}, area {request.postcode_area}, "
+          f"urgency {request.urgency}, referral {request.referral_source}.")
+    print("Leave a field blank to keep it unchanged.")
+    case_reference = _ask("New case reference: ")
+    postcode_area = _ask("New postcode area: ")
+    urgency_raw = _ask("New urgency (1-3): ")
+    referral_source = _ask("New referral source: ")
+    urgency = None
+    if urgency_raw:
+        try:
+            urgency = int(urgency_raw)
+        except ValueError:
+            print("Urgency must be a whole number (1-3).")
+            return
+    try:
+        update_request(
+            requests,
+            request_id,
+            case_reference=case_reference or None,
+            postcode_area=postcode_area or None,
+            urgency=urgency,
+            referral_source=referral_source or None,
+        )
+    except (RequestError, ValidationError) as error:
+        print(f"Could not edit request: {error}")
+        return
+    save()
+    print(f"Updated request {request_id}.")
 
 
 def show_matches(offers, requests, allocations):
