@@ -11,6 +11,8 @@ from core.requests import (
     create_request,
     verify_request,
     cancel_request,
+    search_requests,
+
 )
 from core.validation import ValidationError
 from core.models import RequestStatus, VerificationStatus
@@ -108,3 +110,31 @@ def test_verify_unknown_id_raises():
 def test_cancel_unknown_id_raises():
     with pytest.raises(RequestError):
         cancel_request([], "R-1")
+
+
+
+def test_search_requests_by_keyword_matches_case_ref_and_line_name():
+    requests = []
+    make_request(requests, case_reference="CASE-100", lines=[a_line(item_name="rice")])
+    make_request(requests, case_reference="CASE-200", lines=[a_line(item_name="coat")])
+    assert [r.case_reference for r in search_requests(requests, keyword="case-100")] == ["CASE-100"]
+    assert [r.case_reference for r in search_requests(requests, keyword="RICE")] == ["CASE-100"]
+
+
+def test_search_requests_status_and_verified_filters():
+    requests = []
+    r1 = make_request(requests, case_reference="CASE-1")
+    make_request(requests, case_reference="CASE-2")
+    verify_request(requests, r1.request_id)
+    assert [r.case_reference for r in search_requests(requests, verified_only=True)] == ["CASE-1"]
+    opens = search_requests(requests, status=RequestStatus.OPEN)
+    assert {r.case_reference for r in opens} == {"CASE-1", "CASE-2"}
+
+
+def test_search_requests_excludes_cancelled_unless_requested():
+    requests = []
+    make_request(requests, case_reference="CASE-1")
+    r2 = make_request(requests, case_reference="CASE-2")
+    cancel_request(requests, r2.request_id)
+    assert [r.case_reference for r in search_requests(requests)] == ["CASE-1"]
+    assert {r.case_reference for r in search_requests(requests, include_cancelled=True)} == {"CASE-1", "CASE-2"}

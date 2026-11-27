@@ -6,9 +6,9 @@ prints the results. It holds no business rules of its own.
 
 from datetime import datetime, timezone
 
-from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, InventoryError
+from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, search_offers, InventoryError
 from core.validation import ValidationError
-from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, RequestError
+from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, search_requests, RequestError
 from core.allocations import reserve, collect, release, release_request_reservations, expire, AllocationError
 
 from core.matching import rank_candidates
@@ -80,6 +80,8 @@ def run_menu(offers, requests, allocations, save):
         "15": ("Edit offer", lambda: edit_offer_action(offers, save)),
         "16": ("Edit request", lambda: edit_request_action(requests, save)),
         "17": ("Run expiry check", lambda: expire_action(offers, allocations, save)),
+        "18": ("Search offers", lambda: search_offers_action(offers)),
+        "19": ("Search requests", lambda: search_requests_action(requests)),
     }
     while True:
         print("\nCommunity Donation Hub")
@@ -330,3 +332,35 @@ def expire_action(offers, allocations, save):
         print(f"Released {len(released)} overdue reservation(s): {ids}.")
     else:
         print("No reservations have passed their 48-hour deadline.")
+
+
+
+
+
+def search_offers_action(offers):
+    keyword = _ask("Search text (item, category or variant; blank for all): ")
+    category = _ask("Filter by category (blank for any): ")
+    results = search_offers(offers, keyword=keyword, category=category or None)
+    if not results:
+        print("No matching offers.")
+        return
+    for offer in results:
+        print(f"{offer.offer_id}: {offer.item_name} ({offer.category}) - "
+              f"available {offer.available}, reserved {offer.reserved}, collected {offer.collected}")
+
+
+def search_requests_action(requests):
+    keyword = _ask("Search text (case reference or item name; blank for all): ")
+    status = _ask("Filter by status (open/partially_fulfilled/fulfilled; blank for any): ")
+    verified_only = _ask("Verified requests only? (y/n): ").lower() == "y"
+    results = search_requests(requests, keyword=keyword,
+                              status=status or None, verified_only=verified_only)
+    if not results:
+        print("No matching requests.")
+        return
+    for request in results:
+        print(f"{request.request_id}: {request.case_reference} "
+              f"[{request.status}, {request.verification}] urgency {request.urgency}")
+        for line in request.items:
+            print(f"    {line.requested_item_id}: {line.item_name} - "
+                  f"requested {line.requested}, outstanding {line.outstanding}")
