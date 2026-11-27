@@ -20,6 +20,11 @@ from core.models import (
     VerificationStatus,
 )
 
+# The hub's own catchment area. A request in this postcode area gets a small
+# ranking bonus (used as the default local_area in rank_candidates below).
+# Change this one value to match the hub's real location.
+HUB_LOCAL_AREA = "M1"
+
 
 @dataclass
 class Candidate:
@@ -73,7 +78,7 @@ def is_eligible(offer, request, line):
     return _variant_compatible(offer, line)
 
 
-def rank_candidates(offer, requests, now, local_area=None):
+def rank_candidates(offer, requests, now, local_area=HUB_LOCAL_AREA):
     """Return the eligible candidates for an offer, best first.
 
     Deterministic order: score desc, waiting days desc, request id asc,
