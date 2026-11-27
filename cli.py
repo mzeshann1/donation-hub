@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError
 from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, RequestError
-from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
+from core.allocations import reserve, collect, release, release_request_reservations, expire, AllocationError
+
 from core.matching import rank_candidates
 from core.models import AllocationStatus
 from core.reports import shortage_report, summary_report
@@ -78,6 +79,7 @@ def run_menu(offers, requests, allocations, save):
         "14": ("View reservations", lambda: show_allocations(allocations)),
         "15": ("Edit offer", lambda: edit_offer_action(offers, save)),
         "16": ("Edit request", lambda: edit_request_action(requests, save)),
+        "17": ("Run expiry check", lambda: expire_action(offers, allocations, save)),
     }
     while True:
         print("\nCommunity Donation Hub")
@@ -318,3 +320,13 @@ def release_action(offers, allocations, save):
         return
     save()
     print(f"Released {allocation_id}.")
+
+
+def expire_action(offers, allocations, save):
+    released = expire(offers, allocations, datetime.now(timezone.utc))
+    save()
+    if released:
+        ids = ", ".join(a.allocation_id for a in released)
+        print(f"Released {len(released)} overdue reservation(s): {ids}.")
+    else:
+        print("No reservations have passed their 48-hour deadline.")
