@@ -9,9 +9,9 @@ import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime, timezone
 
-from core.inventory import list_offers, create_offer, archive_offer, get_offer, InventoryError
+from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError, CATEGORIES
-from core.requests import list_requests, create_request, verify_request, cancel_request, RequestError
+from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, RequestError
 from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
@@ -62,6 +62,8 @@ class DonationHubApp:
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", padx=5, pady=5)
         ttk.Button(buttons, text="Add offer", command=self._add_offer_dialog).pack(side="left")
+        ttk.Button(buttons, text="Edit selected",
+                   command=self._edit_selected_offer).pack(side="left", padx=5)
         ttk.Button(buttons, text="Archive selected",
                    command=self._archive_selected_offer).pack(side="left", padx=5)
 
@@ -142,6 +144,58 @@ class DonationHubApp:
         self._refresh_offers()
         messagebox.showinfo("Archive offer", f"Archived offer {offer_id}.")
 
+    def _edit_selected_offer(self):
+        """Open a form to edit the selected offer's item details (not its quantities)."""
+        selection = self.offers_tree.selection()
+        if not selection:
+            messagebox.showinfo("Edit offer", "Select an offer first.")
+            return
+        offer_id = self.offers_tree.item(selection[0], "values")[0]
+        try:
+            offer = get_offer(self.offers, offer_id)
+        except InventoryError as error:
+            messagebox.showerror("Edit offer", str(error))
+            return
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"Edit offer {offer_id}")
+        dialog.transient(self.root)
+
+        ttk.Label(dialog, text="Category").grid(row=0, column=0, sticky="w", padx=5, pady=4)
+        category = ttk.Combobox(dialog, values=list(CATEGORIES), state="readonly")
+        category.set(offer.category)
+        category.grid(row=0, column=1, padx=5, pady=4)
+
+        ttk.Label(dialog, text="Item name").grid(row=1, column=0, sticky="w", padx=5, pady=4)
+        item_name = ttk.Entry(dialog)
+        item_name.insert(0, offer.item_name)
+        item_name.grid(row=1, column=1, padx=5, pady=4)
+
+        ttk.Label(dialog, text="Variant (optional)").grid(row=2, column=0, sticky="w", padx=5, pady=4)
+        variant = ttk.Entry(dialog)
+        variant.insert(0, offer.variant)
+        variant.grid(row=2, column=1, padx=5, pady=4)
+
+        def submit():
+            try:
+                update_offer(
+                    self.offers,
+                    offer_id,
+                    category=category.get().strip(),
+                    item_name=item_name.get().strip(),
+                    variant=variant.get().strip(),
+                )
+            except (InventoryError, ValidationError) as error:
+                messagebox.showerror("Edit offer", str(error))
+                return
+            self.save()
+            self._refresh_offers()
+            dialog.destroy()
+            messagebox.showinfo("Edit offer", f"Updated offer {offer_id}.")
+
+        ttk.Button(dialog, text="Save", command=submit).grid(
+            row=3, column=0, columnspan=2, pady=8)
+
     def _build_requests_tab(self):
         """Create the Requests tab: each request with its item lines."""
         frame = ttk.Frame(self.tabs)
@@ -150,6 +204,8 @@ class DonationHubApp:
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", padx=5, pady=5)
         ttk.Button(buttons, text="Add request", command=self._add_request_dialog).pack(side="left")
+        ttk.Button(buttons, text="Edit selected",
+                   command=self._edit_selected_request).pack(side="left", padx=5)
         ttk.Button(buttons, text="Verify selected",
                    command=self._verify_selected_request).pack(side="left", padx=5)
         ttk.Button(buttons, text="Cancel selected",
@@ -272,6 +328,63 @@ class DonationHubApp:
         parent = self.requests_tree.parent(item)
         request_row = parent if parent else item
         return self.requests_tree.item(request_row, "text")
+
+    def _edit_selected_request(self):
+        """Open a form to edit the selected request's details (not its item lines)."""
+        request_id = self._selected_request_id()
+        if request_id is None:
+            messagebox.showinfo("Edit request", "Select a request first.")
+            return
+        try:
+            request = get_request(self.requests, request_id)
+        except RequestError as error:
+            messagebox.showerror("Edit request", str(error))
+            return
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"Edit request {request_id}")
+        dialog.transient(self.root)
+
+        ttk.Label(dialog, text="Case reference").grid(row=0, column=0, sticky="w", padx=5, pady=4)
+        case_reference = ttk.Entry(dialog)
+        case_reference.insert(0, request.case_reference)
+        case_reference.grid(row=0, column=1, padx=5, pady=4)
+
+        ttk.Label(dialog, text="Postcode area").grid(row=1, column=0, sticky="w", padx=5, pady=4)
+        postcode_area = ttk.Entry(dialog)
+        postcode_area.insert(0, request.postcode_area)
+        postcode_area.grid(row=1, column=1, padx=5, pady=4)
+
+        ttk.Label(dialog, text="Urgency (1-3)").grid(row=2, column=0, sticky="w", padx=5, pady=4)
+        urgency = ttk.Combobox(dialog, values=("1", "2", "3"), state="readonly")
+        urgency.set(str(request.urgency))
+        urgency.grid(row=2, column=1, padx=5, pady=4)
+
+        ttk.Label(dialog, text="Referral source").grid(row=3, column=0, sticky="w", padx=5, pady=4)
+        referral_source = ttk.Entry(dialog)
+        referral_source.insert(0, request.referral_source)
+        referral_source.grid(row=3, column=1, padx=5, pady=4)
+
+        def submit():
+            try:
+                update_request(
+                    self.requests,
+                    request_id,
+                    case_reference=case_reference.get().strip(),
+                    postcode_area=postcode_area.get().strip(),
+                    urgency=int(urgency.get().strip()),
+                    referral_source=referral_source.get().strip(),
+                )
+            except (RequestError, ValidationError) as error:
+                messagebox.showerror("Edit request", str(error))
+                return
+            self.save()
+            self._refresh_requests()
+            dialog.destroy()
+            messagebox.showinfo("Edit request", f"Updated request {request_id}.")
+
+        ttk.Button(dialog, text="Save", command=submit).grid(
+            row=4, column=0, columnspan=2, pady=8)
 
     def _verify_selected_request(self):
         """Verify the request selected in the tree."""

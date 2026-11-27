@@ -8,8 +8,12 @@ list. Reserving stock against a request's lines is the allocations service.
 from datetime import datetime, timezone
 
 from core.models import DonationRequest, RequestedItem, RequestStatus, VerificationStatus
-from core.validation import validate_request_input
-
+from core.validation import (
+    validate_request_input,
+    validate_text,
+    validate_postcode_area,
+    validate_urgency,
+)
 
 class RequestError(Exception):
     """Raised when a request operation cannot be completed."""
@@ -106,4 +110,26 @@ def cancel_request(requests, request_id):
     """
     request = get_request(requests, request_id)
     request.status = RequestStatus.CANCELLED
+    return request
+
+
+
+def update_request(requests, request_id, case_reference=None, postcode_area=None,
+                   urgency=None, referral_source=None):
+    """Edit a request's details (not its item lines). Only given fields change.
+
+    Blocked on a cancelled or fulfilled request. Verification is left unchanged
+    (editing the urgency or area does not affect whether the request is verified).
+    """
+    request = get_request(requests, request_id)
+    if request.status in (RequestStatus.CANCELLED, RequestStatus.FULFILLED):
+        raise RequestError(f"Request {request_id} cannot be edited once it is cancelled or fulfilled.")
+    if case_reference is not None:
+        request.case_reference = validate_text(case_reference, "Case reference")
+    if postcode_area is not None:
+        request.postcode_area = validate_postcode_area(postcode_area)
+    if urgency is not None:
+        request.urgency = validate_urgency(urgency)
+    if referral_source is not None:
+        request.referral_source = validate_text(referral_source, "Referral source")
     return request

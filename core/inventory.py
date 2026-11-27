@@ -69,8 +69,16 @@ def create_offer(offers, category, item_name, total, variant="", now=None):
 
 
 def update_offer(offers, offer_id, category=None, item_name=None, variant=None):
-    """Edit an offer's descriptive fields (not its quantities). Only given fields change."""
+    """Edit an offer's descriptive fields (not its quantities). Only given fields change.
+
+    Blocked once stock has moved (any reserved or collected), so an offer that existing
+    reservations or collections point at cannot have its item identity changed underneath them.
+    """
     offer = get_offer(offers, offer_id)
+    if offer.reserved > 0 or offer.collected > 0:
+        raise InventoryError(
+            f"Offer {offer_id} has reserved or collected stock; its item details cannot be edited."
+        )
     if category is not None:
         offer.category = validate_category(category)
     if item_name is not None:
