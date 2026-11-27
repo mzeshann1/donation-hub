@@ -33,6 +33,27 @@ def list_offers(offers, include_archived=False):
 
 
 
+def search_offers(offers, keyword="", category=None, include_archived=False):
+    """Return offers whose item name, category or variant contains the keyword
+    (case-insensitive), optionally restricted to one category.
+
+    Archived offers are excluded unless include_archived is True. An empty keyword
+    with no category returns the whole active list, so this also powers "show all".
+    """
+    results = list_offers(offers, include_archived=include_archived)
+    text = keyword.strip().lower()
+    if text:
+        results = [offer for offer in results
+                   if text in offer.item_name.lower()
+                   or text in offer.category.lower()
+                   or text in offer.variant.lower()]
+    if category:
+        results = [offer for offer in results
+                   if offer.category.lower() == category.strip().lower()]
+    return results
+
+
+
 
 def _next_offer_id(offers):
     """Make the next OF-<n> id as one more than the highest existing number."""

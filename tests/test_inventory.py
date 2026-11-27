@@ -11,6 +11,8 @@ from core.inventory import (
     create_offer,
     update_offer,
     archive_offer,
+    search_offers,
+
 )
 from core.validation import ValidationError
 from core.models import OfferStatus
@@ -95,3 +97,33 @@ def test_archive_offer_blocked_when_reserved():
 def test_archive_offer_unknown_id_raises():
     with pytest.raises(InventoryError):
         archive_offer([], "OF-1")
+
+
+
+
+def test_search_offers_by_keyword_matches_name_category_and_variant():
+    offers = []
+    create_offer(offers, "food", "baked beans", 10, "tinned", now=NOW)
+    create_offer(offers, "food", "rice", 5, now=NOW)
+    create_offer(offers, "clothing", "winter coat", 3, "adult", now=NOW)
+    assert [o.item_name for o in search_offers(offers, keyword="bean")] == ["baked beans"]
+    assert {o.item_name for o in search_offers(offers, keyword="food")} == {"baked beans", "rice"}
+    assert [o.item_name for o in search_offers(offers, keyword="tinned")] == ["baked beans"]
+    assert [o.item_name for o in search_offers(offers, keyword="COAT")] == ["winter coat"]
+
+
+def test_search_offers_category_filter_and_blank_returns_all():
+    offers = []
+    create_offer(offers, "food", "rice", 5, now=NOW)
+    create_offer(offers, "clothing", "coat", 3, now=NOW)
+    assert [o.item_name for o in search_offers(offers, category="clothing")] == ["coat"]
+    assert len(search_offers(offers)) == 2
+
+
+def test_search_offers_excludes_archived_unless_requested():
+    offers = []
+    create_offer(offers, "food", "rice", 5, now=NOW)
+    pasta = create_offer(offers, "food", "pasta", 4, now=NOW)
+    archive_offer(offers, pasta.offer_id)
+    assert [o.item_name for o in search_offers(offers)] == ["rice"]
+    assert {o.item_name for o in search_offers(offers, include_archived=True)} == {"rice", "pasta"}

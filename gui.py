@@ -9,9 +9,9 @@ import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from datetime import datetime, timezone
 
-from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, InventoryError
+from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, search_offers, InventoryError
 from core.validation import ValidationError, CATEGORIES
-from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, RequestError
+from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, search_requests, RequestError
 from core.allocations import reserve, collect, release, release_request_reservations, expire, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
@@ -67,6 +67,21 @@ class DonationHubApp:
         ttk.Button(buttons, text="Archive selected",
                    command=self._archive_selected_offer).pack(side="left", padx=5)
 
+        search_bar = ttk.Frame(frame)
+        search_bar.pack(fill="x", padx=5, pady=(0, 5))
+        ttk.Label(search_bar, text="Search:").pack(side="left")
+        self.offer_search = ttk.Entry(search_bar, width=18)
+        self.offer_search.pack(side="left", padx=5)
+        ttk.Label(search_bar, text="Category:").pack(side="left")
+        self.offer_category_filter = ttk.Combobox(
+            search_bar, width=14, state="readonly",
+            values=["(any)"] + list(CATEGORIES))
+        self.offer_category_filter.set("(any)")
+        self.offer_category_filter.pack(side="left", padx=5)
+        ttk.Button(search_bar, text="Search", command=self._search_offers).pack(side="left")
+        ttk.Button(search_bar, text="Show all",
+                   command=self._clear_offer_search).pack(side="left", padx=5)
+
         columns = ("id", "item", "category", "available", "reserved", "collected")
         headings = ("ID", "Item", "Category", "Available", "Reserved", "Collected")
         self.offers_tree = ttk.Treeview(frame, columns=columns, show="headings", height=12)
@@ -78,13 +93,32 @@ class DonationHubApp:
         self._refresh_offers()
 
     def _refresh_offers(self):
-        """Reload the offers table from the current offer list."""
+        """Reload the offers table with every active offer."""
+        self._fill_offers_tree(list_offers(self.offers))
+
+    def _fill_offers_tree(self, offers):
+        """Show the given offers in the table (shared by refresh and search)."""
         self.offers_tree.delete(*self.offers_tree.get_children())
-        for offer in list_offers(self.offers):
+        for offer in offers:
             self.offers_tree.insert("", "end", values=(
                 offer.offer_id, offer.item_name, offer.category,
                 offer.available, offer.reserved, offer.collected,
             ))
+
+    def _search_offers(self):
+        """Filter the offers table by the search text and category filter."""
+        category = self.offer_category_filter.get()
+        if category == "(any)":
+            category = None
+        results = search_offers(self.offers, keyword=self.offer_search.get(),
+                                category=category)
+        self._fill_offers_tree(results)
+
+    def _clear_offer_search(self):
+        """Clear the offer search controls and show all active offers again."""
+        self.offer_search.delete(0, "end")
+        self.offer_category_filter.set("(any)")
+        self._refresh_offers()
 
     def _add_offer_dialog(self):
         """Open a small form to add a new offer, then refresh the table."""
@@ -211,6 +245,24 @@ class DonationHubApp:
         ttk.Button(buttons, text="Cancel selected",
                    command=self._cancel_selected_request).pack(side="left")
 
+        search_bar = ttk.Frame(frame)
+        search_bar.pack(fill="x", padx=5, pady=(0, 5))
+        ttk.Label(search_bar, text="Search:").pack(side="left")
+        self.request_search = ttk.Entry(search_bar, width=18)
+        self.request_search.pack(side="left", padx=5)
+        ttk.Label(search_bar, text="Status:").pack(side="left")
+        self.request_status_filter = ttk.Combobox(
+            search_bar, width=18, state="readonly",
+            values=["(any)", "open", "partially_fulfilled", "fulfilled"])
+        self.request_status_filter.set("(any)")
+        self.request_status_filter.pack(side="left", padx=5)
+        self.request_verified_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(search_bar, text="Verified only",
+                        variable=self.request_verified_only).pack(side="left", padx=5)
+        ttk.Button(search_bar, text="Search", command=self._search_requests).pack(side="left")
+        ttk.Button(search_bar, text="Show all",
+                   command=self._clear_request_search).pack(side="left", padx=5)
+
         columns = ("info", "status", "need")
         headings = ("Case ref / Item", "Status", "Need")
         self.requests_tree = ttk.Treeview(frame, columns=columns, height=12)
@@ -224,9 +276,13 @@ class DonationHubApp:
         self._refresh_requests()
 
     def _refresh_requests(self):
-        """Reload the requests tree: each request with its item lines beneath it."""
+        """Reload the requests tree with every active request."""
+        self._fill_requests_tree(list_requests(self.requests))
+
+    def _fill_requests_tree(self, requests):
+        """Show the given requests in the tree, each with its item lines beneath it."""
         self.requests_tree.delete(*self.requests_tree.get_children())
-        for request in list_requests(self.requests):
+        for request in requests:
             status = f"{request.status} / {request.verification} (urgency {request.urgency})"
             parent = self.requests_tree.insert(
                 "", "end", text=request.request_id,
@@ -236,6 +292,23 @@ class DonationHubApp:
                 self.requests_tree.insert(
                     parent, "end", text=line.requested_item_id,
                     values=(line.item_name, "", need))
+
+    def _search_requests(self):
+        """Filter the requests tree by search text, status and verified-only."""
+        status = self.request_status_filter.get()
+        if status == "(any)":
+            status = None
+        results = search_requests(self.requests, keyword=self.request_search.get(),
+                                  status=status,
+                                  verified_only=self.request_verified_only.get())
+        self._fill_requests_tree(results)
+
+    def _clear_request_search(self):
+        """Clear the request search controls and show all active requests again."""
+        self.request_search.delete(0, "end")
+        self.request_status_filter.set("(any)")
+        self.request_verified_only.set(False)
+        self._refresh_requests()
 
     def _add_request_dialog(self):
         """Open a form to add a request with one or more item lines."""

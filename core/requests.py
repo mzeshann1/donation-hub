@@ -35,6 +35,26 @@ def list_requests(requests, include_cancelled=False):
 
 
 
+def search_requests(requests, keyword="", status=None, verified_only=False, include_cancelled=False):
+    """Return requests whose case reference or any item-line name contains the keyword
+    (case-insensitive), optionally restricted to a status and/or verified requests only.
+
+    Cancelled requests are excluded unless include_cancelled is True. An empty keyword
+    with no filters returns the whole active list, so this also powers "show all".
+    """
+    results = list_requests(requests, include_cancelled=include_cancelled)
+    text = keyword.strip().lower()
+    if text:
+        results = [request for request in results
+                   if text in request.case_reference.lower()
+                   or any(text in line.item_name.lower() for line in request.items)]
+    if status:
+        results = [request for request in results if request.status == status]
+    if verified_only:
+        results = [request for request in results
+                   if request.verification == VerificationStatus.VERIFIED]
+    return results
+
 
 
 def _next_request_id(requests):
