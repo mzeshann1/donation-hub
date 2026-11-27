@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, InventoryError
 from core.validation import ValidationError, CATEGORIES
 from core.requests import list_requests, create_request, update_request, verify_request, cancel_request, get_request, RequestError
-from core.allocations import reserve, collect, release, release_request_reservations, AllocationError
+from core.allocations import reserve, collect, release, release_request_reservations, expire, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
 from core.reports import shortage_report, summary_report
@@ -461,6 +461,8 @@ class DonationHubApp:
                    command=self._collect_selected_reservation).pack(side="left")
         ttk.Button(res_buttons, text="Release selected",
                    command=self._release_selected_reservation).pack(side="left", padx=5)
+        ttk.Button(res_buttons, text="Run expiry check",
+                   command=self._run_expiry_check).pack(side="left", padx=5)
 
         self._refresh_reservations()
 
@@ -567,6 +569,24 @@ class DonationHubApp:
         self._refresh_offers()
         self._refresh_reservations()
         messagebox.showinfo("Release", f"Released {allocation_id}.")
+
+    def _run_expiry_check(self):
+        """Release any reservations whose 48-hour deadline has passed, right now.
+
+        The same expiry runs once at start-up; this lets the coordinator trigger it
+        during a session without restarting, so overdue stock returns to available.
+        """
+        released = expire(self.offers, self.allocations, datetime.now(timezone.utc))
+        self.save()
+        self._refresh_offers()
+        self._refresh_reservations()
+        if released:
+            ids = ", ".join(a.allocation_id for a in released)
+            messagebox.showinfo("Expiry check",
+                                f"Released {len(released)} overdue reservation(s): {ids}.")
+        else:
+            messagebox.showinfo("Expiry check",
+                                "No reservations have passed their 48-hour deadline.")
 
     def _build_reports_tab(self):
         """Create the Reports tab: a shortages table and a summary."""
