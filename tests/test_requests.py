@@ -9,6 +9,7 @@ from core.requests import (
     get_request,
     list_requests,
     create_request,
+    update_request,
     verify_request,
     cancel_request,
     search_requests,
@@ -138,3 +139,54 @@ def test_search_requests_excludes_cancelled_unless_requested():
     cancel_request(requests, r2.request_id)
     assert [r.case_reference for r in search_requests(requests)] == ["CASE-1"]
     assert {r.case_reference for r in search_requests(requests, include_cancelled=True)} == {"CASE-1", "CASE-2"}
+
+
+
+
+def test_update_request_changes_only_given_fields():
+    requests = []
+    r = make_request(requests, case_reference="CASE-1", postcode_area="AB1",
+                     urgency=2, referral_source="council")
+    update_request(requests, r.request_id, case_reference="CASE-9", urgency=3)
+    assert r.case_reference == "CASE-9"
+    assert r.urgency == 3
+    assert r.postcode_area == "AB1"          
+    assert r.referral_source == "council"    
+
+
+def test_update_request_leaves_verification_unchanged():
+    requests = []
+    r = make_request(requests)
+    verify_request(requests, r.request_id)
+    update_request(requests, r.request_id, urgency=1)
+    assert r.verification == VerificationStatus.VERIFIED
+
+
+def test_update_request_blocked_when_cancelled():
+    requests = []
+    r = make_request(requests)
+    cancel_request(requests, r.request_id)
+    with pytest.raises(RequestError):
+        update_request(requests, r.request_id, urgency=1)
+
+
+def test_update_request_blocked_when_fulfilled():
+    requests = []
+    r = make_request(requests)
+    r.status = RequestStatus.FULFILLED
+    with pytest.raises(RequestError):
+        update_request(requests, r.request_id, urgency=1)
+
+
+def test_update_request_rejects_invalid_urgency():
+    requests = []
+    r = make_request(requests)
+    with pytest.raises(ValidationError):
+        update_request(requests, r.request_id, urgency=9)
+
+
+def test_update_request_unknown_id_raises():
+    requests = []
+    make_request(requests)
+    with pytest.raises(RequestError):
+        update_request(requests, "R-999", urgency=1)
