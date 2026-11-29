@@ -128,3 +128,15 @@ def test_summary_counts_fulfilled():
     assert s["requests_fulfilled"] == 1
     assert s["requests_open"] == 0
     assert s["stock_collected"] == 3
+
+def test_variant_ignored_so_blank_demand_matches_specific_supply():
+    offers, requests = [], []
+    create_offer(offers, "food", "beans", 5, "tinned", now=NOW)   # supply has a variant
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "food", "item_name": "beans", "requested": 5}], now=NOW)  # demand blank
+    rows = shortage_report(offers, requests)
+    by_item = {(r["category"], r["item_name"]): r for r in rows}
+    row = by_item[("food", "beans")]
+    assert row["available"] == 5
+    assert row["demand"] == 5
+    assert row["shortage"] == 0

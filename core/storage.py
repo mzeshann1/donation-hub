@@ -213,9 +213,8 @@ def save_allocations(path, allocations):
 
 
 
-SHORTAGE_CSV_COLUMNS = ["item_name", "category", "variant",
+SHORTAGE_CSV_COLUMNS = ["item_name", "category",
                         "demand", "available", "reserved", "shortage"]
-
 
 def write_shortage_csv(path, rows):
     """
