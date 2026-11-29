@@ -9,9 +9,15 @@ from core.models import RequestStatus, OfferStatus
 
 
 def _item_key(record):
-    """Identity of an item: (category, item_name, variant). Works for offers and lines."""
-    return (record.category, record.item_name, record.variant)
+    """Identity of an item for the shortage report: (category, item_name).
 
+    Variant is deliberately ignored here so stock is aggregated at the item level,
+    consistent with matching (where a blank variant matches any variant). This
+    prevents a false shortage when, e.g., demand for 'beans' is compared with a
+    'beans (tinned)' offer. Known limitation: two different specific variants of the
+    same item are pooled together in this report.
+    """
+    return (record.category, record.item_name)
 
 def demand_by_item(requests):
     """Map each item identity to total outstanding demand on active request lines."""
@@ -52,13 +58,12 @@ def shortage_report(offers, requests):
     supply = supply_by_item(offers)
     rows = []
     for key in sorted(set(demand) | set(supply)):
-        category, item_name, variant = key
+        category, item_name = key
         needed = demand.get(key, 0)
         stock = supply.get(key, {"available": 0, "reserved": 0})
         rows.append({
             "category": category,
             "item_name": item_name,
-            "variant": variant,
             "demand": needed,
             "available": stock["available"],
             "reserved": stock["reserved"],
