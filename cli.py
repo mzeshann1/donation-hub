@@ -14,6 +14,7 @@ from core.allocations import reserve, collect, release, release_request_reservat
 from core.matching import rank_candidates
 from core.models import AllocationStatus
 from core.reports import shortage_report, summary_report
+from core.storage import write_shortage_csv
 
 def show_offers(offers):
     active = list_offers(offers)
@@ -82,6 +83,7 @@ def run_menu(offers, requests, allocations, save):
         "17": ("Run expiry check", lambda: expire_action(offers, allocations, save)),
         "18": ("Search offers", lambda: search_offers_action(offers)),
         "19": ("Search requests", lambda: search_requests_action(requests)),
+        "20": ("Export shortage report", lambda: export_shortage_action(offers, requests)),
     }
     while True:
         print("\nCommunity Donation Hub")
@@ -364,3 +366,13 @@ def search_requests_action(requests):
         for line in request.items:
             print(f"    {line.requested_item_id}: {line.item_name} - "
                   f"requested {line.requested}, outstanding {line.outstanding}")
+
+def export_shortage_action(offers, requests):
+    path = _ask("Export file path (blank for shortage_report.csv): ") or "shortage_report.csv"
+    rows = [row for row in shortage_report(offers, requests) if row["shortage"] > 0]
+    try:
+        count = write_shortage_csv(path, rows)
+    except OSError as error:
+        print(f"Could not export: {error}")
+        return
+    print(f"Exported {count} shortage row(s) to {path}.")

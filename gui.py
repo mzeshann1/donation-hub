@@ -6,7 +6,7 @@ calls the core services, and refreshes the display.
 """
 
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox, simpledialog, filedialog
 from datetime import datetime, timezone
 
 from core.inventory import list_offers, create_offer, update_offer, archive_offer, get_offer, search_offers, InventoryError
@@ -16,6 +16,7 @@ from core.allocations import reserve, collect, release, release_request_reservat
 from core.matching import rank_candidates
 from core.models import AllocationStatus
 from core.reports import shortage_report, summary_report
+from core.storage import write_shortage_csv
 
 
 class DonationHubApp:
@@ -666,8 +667,12 @@ class DonationHubApp:
         frame = ttk.Frame(self.tabs)
         self.tabs.add(frame, text="Reports")
 
-        ttk.Button(frame, text="Refresh reports",
-                   command=self._refresh_reports).pack(anchor="w", padx=5, pady=5)
+        report_btns = ttk.Frame(frame)
+        report_btns.pack(fill="x", padx=5, pady=5)
+        ttk.Button(report_btns, text="Refresh reports",
+                   command=self._refresh_reports).pack(side="left")
+        ttk.Button(report_btns, text="Export shortage report",
+                   command=self._export_shortage).pack(side="left", padx=5)
 
         ttk.Label(frame, text="Shortages").pack(anchor="w", padx=5)
         columns = ("item", "category", "demand", "available", "shortage")
@@ -700,6 +705,23 @@ class DonationHubApp:
             f"Requests - open {summary['requests_open']}, "
             f"fulfilled {summary['requests_fulfilled']}, cancelled {summary['requests_cancelled']}\n"
             f"Total outstanding demand: {summary['outstanding_quantity']}"))
+
+    def _export_shortage(self):
+        """Export the current shortage report (rows with a shortage) to a CSV file."""
+        rows = [row for row in shortage_report(self.offers, self.requests)
+                if row["shortage"] > 0]
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Export shortage report",
+            defaultextension=".csv", initialfile="shortage_report.csv",
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            count = write_shortage_csv(path, rows)
+        except OSError as error:
+            messagebox.showerror("Export", str(error))
+            return
+        messagebox.showinfo("Export", f"Exported {count} shortage row(s) to {path}.")
 
 
 def run_app(offers, requests, allocations, save):

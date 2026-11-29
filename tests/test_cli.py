@@ -45,3 +45,22 @@ def test_archive_offer_action_unknown_id(monkeypatch, capsys):
     _feed(monkeypatch, ["OF-99"])
     cli.archive_offer_action([], lambda: None)
     assert "Could not archive offer" in capsys.readouterr().out
+
+
+
+def test_export_shortage_action_writes_csv(monkeypatch, tmp_path, capsys):
+    from core.requests import create_request, verify_request
+    offers = []
+    requests = []
+    create_offer(offers, "food", "rice", 2)
+    r = create_request(requests, "CASE-1", "M1", 3, "council",
+                       [{"category": "food", "item_name": "rice", "requested": 8, "variant": ""}])
+    verify_request(requests, r.request_id)
+    path = tmp_path / "out.csv"
+    _feed(monkeypatch, [str(path)])
+    cli.export_shortage_action(offers, requests)
+    assert path.exists()
+    text = path.read_text(encoding="utf-8")
+    assert "item_name" in text
+    assert "rice" in text
+    assert "Exported 1 shortage row" in capsys.readouterr().out
