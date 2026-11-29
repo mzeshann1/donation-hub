@@ -8,6 +8,7 @@ losing data. Saves are written to a temporary file first, then moved into place.
 
 import json
 import os
+import csv
 from datetime import datetime
 from core.models import Allocation, DonationOffer, DonationRequest, RequestedItem
 
@@ -209,3 +210,24 @@ def load_allocations(path):
 
 def save_allocations(path, allocations):
     _write_json(path, [allocation_to_dict(allocation) for allocation in allocations])
+
+
+
+SHORTAGE_CSV_COLUMNS = ["item_name", "category", "variant",
+                        "demand", "available", "reserved", "shortage"]
+
+
+def write_shortage_csv(path, rows):
+    """
+        Write shortage-report rows to a CSV file
+    """
+    folder = os.path.dirname(path) or "."
+    os.makedirs(folder, exist_ok=True)
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=SHORTAGE_CSV_COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+    os.replace(temp_path, path)
+    return len(rows)

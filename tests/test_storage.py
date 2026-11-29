@@ -14,6 +14,7 @@ from core.storage import (
     save_requests,
     load_allocations,
     save_allocations,
+    write_shortage_csv,
 )
 from core.models import DonationOffer, RequestedItem, DonationRequest, Allocation
 
@@ -119,3 +120,19 @@ def test_load_broken_invariant_raises(tmp_path):
         json.dump([bad], f)
     with pytest.raises(StorageError):
         load_offers(path)
+
+
+def test_write_shortage_csv_round_trip(tmp_path):
+    import csv
+    rows = [
+        {"category": "food", "item_name": "rice", "variant": "",
+         "demand": 10, "available": 4, "reserved": 2, "shortage": 6},
+        {"category": "clothing", "item_name": "coat", "variant": "adult",
+         "demand": 3, "available": 3, "reserved": 0, "shortage": 0},
+    ]
+    path = tmp_path / "shortage.csv"
+    assert write_shortage_csv(str(path), rows) == 2
+    with open(path, newline="", encoding="utf-8") as f:
+        back = list(csv.DictReader(f))
+    assert [r["item_name"] for r in back] == ["rice", "coat"]
+    assert back[0]["shortage"] == "6"
