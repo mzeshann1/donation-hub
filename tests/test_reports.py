@@ -1,11 +1,11 @@
 """Unit tests for core.reports (shortage report)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 from core.inventory import create_offer, archive_offer
 from core.requests import create_request, verify_request, cancel_request
 from core.allocations import reserve, collect
-from core.reports import shortage_report, summary_report
+from core.reports import shortage_report, summary_report, expiring_offers
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
@@ -140,3 +140,46 @@ def test_variant_ignored_so_blank_demand_matches_specific_supply():
     assert row["available"] == 5
     assert row["demand"] == 5
     assert row["shortage"] == 0
+
+
+
+
+
+def test_expiring_offers_flags_expired_and_expiring():
+    offers = []
+    create_offer(offers, "food", "milk", 5, now=NOW)    # OF-1 -> expired
+    create_offer(offers, "food", "bread", 5, now=NOW)   # OF-2 -> expiring soon
+    create_offer(offers, "food", "rice", 5, now=NOW)    # OF-3 -> fresh, ignored
+    offers[0].expiry_date = NOW - timedelta(days=1)
+    offers[1].expiry_date = NOW + timedelta(days=3)
+    offers[2].expiry_date = NOW + timedelta(days=30)
+    result = expiring_offers(offers, NOW, within_days=7)
+    assert [r["offer_id"] for r in result["expired"]] == ["OF-1"]
+    assert [r["offer_id"] for r in result["expiring"]] == ["OF-2"]
+
+
+def test_expiring_ignores_non_food_and_missing_date():
+    offers = []
+    create_offer(offers, "hygiene", "soap", 5, now=NOW)  # non-food with a date -> ignored
+    create_offer(offers, "food", "beans", 5, now=NOW)    # food, no date -> ignored
+    offers[0].expiry_date = NOW - timedelta(days=1)
+    result = expiring_offers(offers, NOW)
+    assert result["expired"] == []
+    assert result["expiring"] == []
+
+
+def test_expiring_ignores_archived_and_fully_collected():
+    offers, requests, allocations = [], [], []
+    create_offer(offers, "food", "yogurt", 3, now=NOW)   # OF-1 -> archived
+    create_offer(offers, "food", "cheese", 3, now=NOW)   # OF-2 -> fully collected
+    offers[0].expiry_date = NOW - timedelta(days=1)
+    offers[1].expiry_date = NOW - timedelta(days=1)
+    archive_offer(offers, "OF-1")
+    create_request(requests, "C1", "AB1", 2, "council",
+                   lines=[{"category": "food", "item_name": "cheese", "requested": 3}], now=NOW)
+    verify_request(requests, "R-1")
+    reserve(offers, requests, allocations, "OF-2", "RI-1", 3, now=NOW)
+    collect(offers, requests, allocations, "AL-1", 3, now=NOW)
+    result = expiring_offers(offers, NOW)
+    assert result["expired"] == []
+    assert result["expiring"] == []

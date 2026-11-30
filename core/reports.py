@@ -5,8 +5,9 @@ compares outstanding demand against available supply per item; reserved stock is
 shown separately and never counted as freely available.
 """
 
-from core.models import RequestStatus, OfferStatus
+from datetime import timedelta
 
+from core.models import RequestStatus, OfferStatus
 
 def _item_key(record):
     """Identity of an item for the shortage report: (category, item_name).
@@ -91,3 +92,40 @@ def summary_report(offers, requests):
         "requests_cancelled": sum(1 for r in requests if r.status == RequestStatus.CANCELLED),
         "outstanding_quantity": sum(line.outstanding for r in open_requests for line in r.items),
     }
+
+
+
+
+
+FOOD_CATEGORY = "food"
+
+
+def expiring_offers(offers, now, within_days=7):
+
+    cutoff = now + timedelta(days=within_days)
+    expired, expiring = [], []
+    for offer in offers:
+        if offer.status == OfferStatus.ARCHIVED:
+            continue
+        if offer.category != FOOD_CATEGORY or offer.expiry_date is None:
+            continue
+        if offer.available <= 0 and offer.reserved <= 0:
+            continue
+        row = {
+            "offer_id": offer.offer_id,
+            "item_name": offer.item_name,
+            "variant": offer.variant,
+            "available": offer.available,
+            "reserved": offer.reserved,
+            "expiry_date": offer.expiry_date,
+        }
+        if offer.expiry_date <= now:
+            row["flag"] = "expired"
+            expired.append(row)
+        elif offer.expiry_date <= cutoff:
+            row["flag"] = "expiring"
+            expiring.append(row)
+    sort_key = lambda r: (r["expiry_date"], r["offer_id"])
+    expired.sort(key=sort_key)
+    expiring.sort(key=sort_key)
+    return {"expired": expired, "expiring": expiring}
