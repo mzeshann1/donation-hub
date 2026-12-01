@@ -15,7 +15,7 @@ from core.requests import list_requests, create_request, update_request, verify_
 from core.allocations import reserve, collect, release, release_request_reservations, expire, AllocationError
 from core.matching import rank_candidates
 from core.models import AllocationStatus
-from core.reports import shortage_report, summary_report
+from core.reports import shortage_report, summary_report, expiring_offers
 from core.storage import write_shortage_csv
 
 
@@ -127,7 +127,8 @@ class DonationHubApp:
         dialog.title("Add offer")
         dialog.transient(self.root)
 
-        fields = ("Category", "Item name", "Variant (optional)", "Total quantity")
+        fields = ("Category", "Item name", "Variant (optional)", "Total quantity",
+                  "Expiry (YYYY-MM-DD)")
         entries = {}
         for row, label in enumerate(fields):
             ttk.Label(dialog, text=label).grid(row=row, column=0, sticky="w", padx=5, pady=4)
@@ -151,6 +152,7 @@ class DonationHubApp:
                     entries["Item name"].get().strip(),
                     total,
                     entries["Variant (optional)"].get().strip(),
+                    expiry_date=entries["Expiry (YYYY-MM-DD)"].get().strip() or None,
                 )
             except ValidationError as error:
                 messagebox.showerror("Add offer", str(error))
@@ -687,6 +689,15 @@ class DonationHubApp:
         self.summary_label = ttk.Label(frame, justify="left", anchor="w")
         self.summary_label.pack(fill="x", padx=5, pady=5)
 
+        ttk.Label(frame, text="Food-expiry warnings").pack(anchor="w", padx=5)
+        expiry_columns = ("flag", "offer", "item", "expiry", "available", "reserved")
+        expiry_headings = ("Status", "Offer", "Item", "Expiry", "Available", "Reserved")
+        self.expiry_tree = ttk.Treeview(frame, columns=expiry_columns, show="headings", height=6)
+        for column, heading in zip(expiry_columns, expiry_headings):
+            self.expiry_tree.heading(column, text=heading)
+            self.expiry_tree.column(column, width=90, anchor="w")
+        self.expiry_tree.pack(fill="both", expand=True, padx=5, pady=5)
+
         self._refresh_reports()
 
     def _refresh_reports(self):
@@ -705,6 +716,15 @@ class DonationHubApp:
             f"Requests - open {summary['requests_open']}, "
             f"fulfilled {summary['requests_fulfilled']}, cancelled {summary['requests_cancelled']}\n"
             f"Total outstanding demand: {summary['outstanding_quantity']}"))
+
+        self.expiry_tree.delete(*self.expiry_tree.get_children())
+        warnings = expiring_offers(self.offers, datetime.now(timezone.utc))
+        for flag_label, rows in (("EXPIRED", warnings["expired"]),
+                                 ("Expiring", warnings["expiring"])):
+            for row in rows:
+                self.expiry_tree.insert("", "end", values=(
+                    flag_label, row["offer_id"], row["item_name"],
+                    row["expiry_date"].date(), row["available"], row["reserved"]))
 
     def _export_shortage(self):
         """Export the current shortage report (rows with a shortage) to a CSV file."""

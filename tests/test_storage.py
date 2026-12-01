@@ -136,3 +136,17 @@ def test_write_shortage_csv_round_trip(tmp_path):
         back = list(csv.DictReader(f))
     assert [r["item_name"] for r in back] == ["rice", "coat"]
     assert back[0]["shortage"] == "6"
+
+
+
+
+def test_offer_expiry_date_round_trip(tmp_path):
+    path = str(tmp_path / "offers.json")
+    offer = DonationOffer(
+        offer_id="OF-1", category="food", item_name="milk",
+        total=5, available=5, reserved=0, collected=0, created_at=NOW,
+        expiry_date=NOW + timedelta(days=3),
+    )
+    save_offers(path, [offer])
+    loaded = load_offers(path)
+    assert loaded[0].expiry_date == NOW + timedelta(days=3)

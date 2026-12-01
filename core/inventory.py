@@ -9,7 +9,7 @@ service, not here.
 from datetime import datetime, timezone
 
 from core.models import DonationOffer, OfferStatus
-from core.validation import validate_offer_input, validate_category, validate_text
+from core.validation import validate_offer_input, validate_category, validate_text, validate_expiry_date
 
 
 class InventoryError(Exception):
@@ -65,9 +65,14 @@ def _next_offer_id(offers):
     return f"OF-{max(numbers, default=0) + 1}"
 
 
-def create_offer(offers, category, item_name, total, variant="", now=None):
-    """Validate the input, create a new offer (all stock available), append it, return it."""
+def create_offer(offers, category, item_name, total, variant="", now=None, expiry_date=None):
+    """Validate the input, create a new offer (all stock available), append it, return it.
+
+    expiry_date is optional (FR-26): a 'YYYY-MM-DD' string or None. It is only meaningful
+    for perishable food; non-food and long-life food are simply left without one.
+    """
     clean = validate_offer_input(category, item_name, total, variant)
+    expiry = validate_expiry_date(expiry_date)
     if now is None:
         now = datetime.now(timezone.utc)
     offer = DonationOffer(
@@ -80,6 +85,7 @@ def create_offer(offers, category, item_name, total, variant="", now=None):
         collected=0,
         created_at=now,
         variant=clean["variant"],
+        expiry_date=expiry,
     )
     offer.check_invariants()
     offers.append(offer)

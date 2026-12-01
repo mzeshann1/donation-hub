@@ -6,6 +6,7 @@ They cover required fields, item categories, entered quantities, urgency and the
 postcode area (FR-07). Structural quantity invariants on existing records live in
 models.py; state-transition checks live in the service modules.
 """
+from datetime import datetime, timezone
 
 
 class ValidationError(ValueError):
@@ -55,7 +56,30 @@ def validate_postcode_area(value):
     This is a light normalisation, not full UK postcode validation.
     """
     return validate_text(value, "Postcode area").upper()
+def validate_expiry_date(value):
+    """Optional expiry date for an offer (used by FR-26 food-expiry warnings).
 
+    Blank or None means 'no expiry recorded' and returns None. A date may be given as
+    a 'YYYY-MM-DD' string (stored at 00:00 UTC) or already as a datetime. Anything else
+    is rejected with a clear message. A date in the past is accepted on purpose: an
+    already-expired item is valid input and simply shows up in the expiry warnings.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.strptime(text, "%Y-%m-%d")
+        except ValueError:
+            raise ValidationError(
+                "Expiry date must be in YYYY-MM-DD format, e.g. 2026-12-15."
+            )
+        return parsed.replace(tzinfo=timezone.utc)
+    raise ValidationError("Expiry date must be a YYYY-MM-DD string or left blank.")
 
 def validate_offer_input(category, item_name, total, variant=""):
     """Validate the fields entered for a new offer. Returns cleaned values."""

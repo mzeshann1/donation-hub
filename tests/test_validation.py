@@ -12,6 +12,7 @@ from core.validation import (
     validate_offer_input,
     validate_requested_item_input,
     validate_request_input,
+    validate_expiry_date,
 )
 
 
@@ -149,3 +150,21 @@ def test_request_input_empty_case_reference_raises():
             referral_source="council",
             lines=[{"category": "bedding", "item_name": "blanket", "requested": 1}],
         )
+
+
+
+# validate_expiry_date
+
+def test_expiry_date_parses_iso_string():
+    value = validate_expiry_date("2026-12-15")
+    assert (value.year, value.month, value.day) == (2026, 12, 15)
+
+
+def test_expiry_date_blank_or_none_is_none():
+    assert validate_expiry_date("") is None
+    assert validate_expiry_date(None) is None
+
+
+def test_expiry_date_bad_format_rejected():
+    with pytest.raises(ValidationError):
+        validate_expiry_date("15/12/2026")

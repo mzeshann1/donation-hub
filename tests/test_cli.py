@@ -15,7 +15,7 @@ def _feed(monkeypatch, answers):
 
 
 def test_add_offer_creates_and_saves(monkeypatch):
-    _feed(monkeypatch, ["bedding", "blanket", "", "5"])
+    _feed(monkeypatch, ["bedding", "blanket", "", "5", ""])
     offers = []
     saved = []
     cli.add_offer(offers, lambda: saved.append(True))
@@ -26,7 +26,7 @@ def test_add_offer_creates_and_saves(monkeypatch):
 
 
 def test_add_offer_rejects_bad_total_and_does_not_save(monkeypatch, capsys):
-    _feed(monkeypatch, ["bedding", "blanket", "", "0"])
+    _feed(monkeypatch, ["bedding", "blanket", "", "0", ""])
     offers = []
     cli.add_offer(offers, lambda: pytest.fail("should not save on invalid input"))
     assert offers == []
@@ -64,3 +64,14 @@ def test_export_shortage_action_writes_csv(monkeypatch, tmp_path, capsys):
     assert "item_name" in text
     assert "rice" in text
     assert "Exported 1 shortage row" in capsys.readouterr().out
+
+
+
+
+def test_show_expiring_lists_expired(capsys):
+    offers = []
+    create_offer(offers, "food", "milk", 5, expiry_date="2020-01-01")
+    cli.show_expiring(offers)
+    out = capsys.readouterr().out
+    assert "EXPIRED" in out
+    assert "milk" in out

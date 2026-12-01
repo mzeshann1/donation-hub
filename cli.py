@@ -13,7 +13,7 @@ from core.allocations import reserve, collect, release, release_request_reservat
 
 from core.matching import rank_candidates
 from core.models import AllocationStatus
-from core.reports import shortage_report, summary_report
+from core.reports import shortage_report, summary_report, expiring_offers
 from core.storage import write_shortage_csv
 
 def show_offers(offers):
@@ -58,7 +58,22 @@ def show_summary(offers, requests):
           f"cancelled {s['requests_cancelled']}")
     print(f"Total outstanding demand: {s['outstanding_quantity']}")
 
-
+def show_expiring(offers):
+    """Print food offers that are expired or expiring soon (FR-26)."""
+    result = expiring_offers(offers, datetime.now(timezone.utc))
+    if not result["expired"] and not result["expiring"]:
+        print("No food offers are expired or expiring soon.")
+        return
+    if result["expired"]:
+        print("EXPIRED (do not distribute):")
+        for row in result["expired"]:
+            print(f"  {row['offer_id']}: {row['item_name']} - expired {row['expiry_date'].date()}, "
+                  f"available {row['available']}, reserved {row['reserved']}")
+    if result["expiring"]:
+        print("EXPIRING SOON (distribute first):")
+        for row in result["expiring"]:
+            print(f"  {row['offer_id']}: {row['item_name']} - expires {row['expiry_date'].date()}, "
+                  f"available {row['available']}, reserved {row['reserved']}")
 
 
 def run_menu(offers, requests, allocations, save):
@@ -84,6 +99,7 @@ def run_menu(offers, requests, allocations, save):
         "18": ("Search offers", lambda: search_offers_action(offers)),
         "19": ("Search requests", lambda: search_requests_action(requests)),
         "20": ("Export shortage report", lambda: export_shortage_action(offers, requests)),
+        "21": ("Food-expiry warnings", lambda: show_expiring(offers)),
     }
     while True:
         print("\nCommunity Donation Hub")
@@ -122,8 +138,10 @@ def add_offer(offers, save):
     item_name = _ask("Item name: ")
     variant = _ask("Variant (optional): ")
     total = _ask_int("Total quantity: ")
+    expiry = _ask("Expiry date for food (YYYY-MM-DD, optional): ")
     try:
-        offer = create_offer(offers, category, item_name, total, variant)
+        offer = create_offer(offers, category, item_name, total, variant,
+                             expiry_date=expiry or None)
     except ValidationError as error:
         print(f"Could not add offer: {error}")
         return

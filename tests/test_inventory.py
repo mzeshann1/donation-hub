@@ -127,3 +127,24 @@ def test_search_offers_excludes_archived_unless_requested():
     archive_offer(offers, pasta.offer_id)
     assert [o.item_name for o in search_offers(offers)] == ["rice"]
     assert {o.item_name for o in search_offers(offers, include_archived=True)} == {"rice", "pasta"}
+
+
+
+
+def test_create_offer_with_expiry_date():
+    offers = []
+    offer = create_offer(offers, "food", "milk", 5, now=NOW, expiry_date="2026-12-15")
+    assert offer.expiry_date is not None
+    assert offer.expiry_date.date().isoformat() == "2026-12-15"
+
+
+def test_create_offer_blank_expiry_is_none():
+    offers = []
+    offer = create_offer(offers, "food", "rice", 5, now=NOW)
+    assert offer.expiry_date is None
+
+
+def test_create_offer_rejects_bad_expiry():
+    offers = []
+    with pytest.raises(ValidationError):
+        create_offer(offers, "food", "milk", 5, now=NOW, expiry_date="not-a-date")
